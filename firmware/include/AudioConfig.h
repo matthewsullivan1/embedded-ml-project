@@ -4,8 +4,13 @@
 #include <cstdint>
 
 namespace AudioConfig {
-    constexpr uint32_t SampleRate = 16000; // samples per second
-    constexpr size_t BlockSamples = 320; // samples per read -- 320/16000 = 20ms windows
+    inline constexpr size_t SAMPLE_RATE = 16000;
+    inline constexpr size_t CAPTURE_SIZE = 1600;
+    inline constexpr size_t FRAME_SIZE = 480;
+    inline constexpr size_t HOP_SIZE = 320;
+
+    // pre emphasis alpha value
+    constexpr float alpha = .97f;
 
     constexpr int ClockPin = 42;
     constexpr int DataPin = 41;
