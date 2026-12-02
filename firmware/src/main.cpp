@@ -13,28 +13,15 @@ using AudioConfig::CAPTURE_SIZE;
 using AudioConfig::FRAME_SIZE;
 using AudioConfig::HOP_SIZE;
 
-/*
-Pre-processing 
 
-- pre emphasis to amplify hi freq 
-- framing 
-- windowing
-- fourier transform
-- mel filter banks 
-- mean normalized MFCC
-*/
+int16_t samples[CAPTURE_SIZE];        // Raw PCM audio samples from microphone.read()
 
-
-
-// Pre emphasis 
-// samples[n] = samples[n] - alpha * samples[n-1]
-
-int16_t samples[CAPTURE_SIZE];        // Raw PCM audio samples stored here
-
-float processedSamples[CAPTURE_SIZE]; // Normalized + preemphasis
+float processedSamples[CAPTURE_SIZE]; // Normalized + preemphasized PCM data
 float previousSample = 0.0f;          // Updates to most recent previous sample
 
-float frame[FRAME_SIZE];              // Frame of captured samples
+float frame[FRAME_SIZE];              // Subset/frame of captured samples
+float hammingWindow[FRAME_SIZE];	  // Hamming window coefficients
+float windowedFrame[FRAME_SIZE]; 	  // hamming window application result. Needs its own array since the frames overlap, so we can't write over the frame data
 
 
 
@@ -56,58 +43,73 @@ void setup() {
     // microphone.getDmaInfo();
 
     if (!microphone.registerOverflowCallback()){
-      Serial.println("Failed to register DMA overflow callback");
-          while (true) {
-            delay(1000);
-          }
+
+    	Serial.println("Failed to register DMA overflow callback");
+
+		while (true) {
+			delay(1000);
+		}
     }
+
+	// populate hamming window array
+	generateHammingWindow(hammingWindow, FRAME_SIZE);
 }
 
 
 void loop() {
-  static uint32_t lastRmsPrint = 0;
-  static uint32_t lastOverflowPrint = 0;
 
-  // The microphone DMA buffer is 2880 bytes, which is about 90ms of audio. CAPTURE_SIZE is 
-  size_t count = microphone.read(samples, CAPTURE_SIZE);
+	static uint32_t lastOverflowPrint = 0;  // Counter 
 
-  if (count == 0) {
-    return;
-  }
+	// The microphone DMA buffer is 2880 bytes, which is about 90ms of audio. CAPTURE_SIZE is 
+	size_t count = microphone.read(samples, CAPTURE_SIZE);
 
-  // Under normal circumstances microphone.read() will block sequential instructions from executing if
-  // CAPTURE_SIZE bytes are not ready to be read from the DMA buffer. So we should always expect count
-  // (bytes read from microphone.read()) to be equal to CAPTURE_SIZE. This branch indicates some error 
-  // occured in microphone.read() and caused it to return early 
+	if (count == 0) {
+		return;
+	}
 
-  if (count != CAPTURE_SIZE){
-    esp_err_t err = microphone.getLastError();
+	// Under normal circumstances microphone.read() will block sequential instructions from executing if
+	// CAPTURE_SIZE bytes are not ready to be read from the DMA buffer. So we should always expect count
+	// (bytes read from microphone.read()) to be equal to CAPTURE_SIZE. This branch indicates some error 
+	// occured in microphone.read() and caused it to return early 
 
-    Serial.printf("Partial read: %zu / %zu\n", count, CAPTURE_SIZE);
-    Serial.printf("I2S error: %s (0x%x)\n", esp_err_to_name(err), (unsigned)err);
-  }
+	if (count != CAPTURE_SIZE){
+		esp_err_t err = microphone.getLastError();
 
-  // Normalize amplitude values & perform pre emphasis to amplify higher frequencies
-  preEmphasis(samples, processedSamples, count, previousSample);
-  
-  // We now operate over frames of 480 entries of processedSamples[] at a time, and move + 320 entries after each iteration
-  for (size_t offset = 0; offset + FRAME_SIZE <= count; offset += HOP_SIZE){
+		Serial.printf("Partial read: %zu / %zu\n", count, CAPTURE_SIZE);
+		Serial.printf("I2S error: %s (0x%x)\n", esp_err_to_name(err), (unsigned)err);
+	}
 
-    // Pointer to beginning of frame
-    const float* frame = processedSamples + offset; 
+	// Normalize amplitude values & perform pre emphasis to amplify higher frequencies
+	preEmphasis(samples, processedSamples, count, previousSample);
 
-    // Remaining pre processing pipeline happens here
+	// We now operate over frames of 480 entries of processedSamples[] at a time, and move forward by 320 entries to create overlapping frames
+	for (size_t offset = 0; offset + FRAME_SIZE <= count; offset += HOP_SIZE){
 
-  }
+		// Pointer to beginning of frame
+		const float* frame = processedSamples + offset; 
+
+		// Apply hamming window
+		applyWindow(frame, hammingWindow, windowedFrame, FRAME_SIZE);
+
+		// FFT
+
+		// Mel Filter Banks
+
+		// Mean Normalized MFCC
+
+		// Write back results
 
 
-  uint32_t now = millis();
+	}
 
-  // Print DMA overflow statistics every 5 seconds
-  // Note that we may want to reset processedSamples and previousSample state if DMA overflow occurs, since 
-  // it indicates a discontinuity in the captured audio
-  if (now - lastOverflowPrint >= 5000) {
-    microphone.printOverflowStats();
-    lastOverflowPrint = now;
-  }
+
+	uint32_t now = millis();
+
+	// Print DMA overflow statistics every 5 seconds
+	// Note that we may want to reset processedSamples and previousSample state if DMA overflow occurs, since 
+	// it indicates a discontinuity in the captured audio
+	if (now - lastOverflowPrint >= 5000) {
+		microphone.printOverflowStats();
+		lastOverflowPrint = now;
+	}
 }
