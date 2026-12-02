@@ -19,6 +19,7 @@ Pre-processing
 // Operate over array or inidividual samples?
 
 
+// Normalize PCM audio values from samples over [-1,1], perform pre-emphasis, write to float array 
 void preEmphasis(const int16_t* samples, float* output, size_t len, float& previousSample){
 
     // len should always be AudioConfig::CAPTURE_SIZE
