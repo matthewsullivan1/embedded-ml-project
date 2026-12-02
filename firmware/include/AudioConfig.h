@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 
 namespace AudioConfig {
     inline constexpr size_t SAMPLE_RATE = 16000;
@@ -10,7 +9,10 @@ namespace AudioConfig {
     inline constexpr size_t HOP_SIZE = 320;
 
     // pre emphasis alpha value
-    constexpr float alpha = .97f;
+    inline constexpr float ALPHA = .97f;
+
+    // doesn't change performance much but we only need single precision for pi
+    inline constexpr float PI_F = static_cast<float>(PI);
 
     constexpr int ClockPin = 42;
     constexpr int DataPin = 41;
