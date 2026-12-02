@@ -96,3 +96,7 @@ void Microphone::printOverflowStats(){
 
 
 }
+
+esp_err_t Microphone::getLastError(){
+    return static_cast<esp_err_t>(i2s_.lastError());
+}

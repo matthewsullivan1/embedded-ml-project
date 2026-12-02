@@ -13,6 +13,8 @@ public:
     bool registerOverflowCallback();
     void printOverflowStats();
 
+    esp_err_t getLastError();
+
 
 private:
     I2SClass i2s_;
