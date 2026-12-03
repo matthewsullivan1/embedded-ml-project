@@ -91,7 +91,9 @@ void loop() {
 		// Apply hamming window
 		applyWindow(frame, hammingWindow, windowedFrame, FRAME_SIZE);
 
-		// FFT
+		// FFT:
+		// Pad windowedFrame to 512 bytes 
+		// apply Cooley–Tukey FFT algorithm
 
 		// Mel Filter Banks
 
