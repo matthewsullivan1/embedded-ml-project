@@ -97,6 +97,17 @@ void Microphone::printOverflowStats(){
 
 }
 
+uint32_t Microphone::getOverflowCount() {
+
+    portENTER_CRITICAL(&overflowMux_);
+
+    uint32_t count = overflowCount_;
+
+    portEXIT_CRITICAL(&overflowMux_);
+
+    return count;
+}
+
 esp_err_t Microphone::getLastError(){
     return static_cast<esp_err_t>(i2s_.lastError());
 }
