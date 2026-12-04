@@ -1,0 +1,11 @@
+{
+    "sample_rate": 16000,
+    "capture_size": 1600,
+    "frame_size": 480,
+    "hop_size": 320,
+    "fft_size": 512,
+    "num_mel_filters": 40,
+    "num_mfcc": 13,
+    "preemphasis_alpha": 0.97,
+    "observation_frames": 50
+}
