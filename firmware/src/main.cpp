@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <cmath>
+#include <cstring>
+
 
 #include "Microphone.h"
 #include "AudioConfig.h"
@@ -12,20 +14,45 @@ using AudioConfig::SAMPLE_RATE;
 using AudioConfig::CAPTURE_SIZE;
 using AudioConfig::FRAME_SIZE;
 using AudioConfig::HOP_SIZE;
+using AudioConfig::FFT_SIZE;
+using AudioConfig::SPECTRUM_SIZE;
+using AudioConfig::MEL_FILTER_COUNT;
+using AudioConfig::MFCC_COUNT;
+using AudioConfig::FEATURE_FRAME_COUNT;
 
 
+// Collection of arrays to store intermediate results
+// Could possibly optimize some out with in place operations
+// However this only uses 15% of the total ram
 int16_t samples[CAPTURE_SIZE];        // Raw PCM audio samples from microphone.read()
-
-float processedSamples[CAPTURE_SIZE]; // Normalized + preemphasized PCM data
+float processedSamples[CAPTURE_SIZE + FRAME_SIZE - 1]; // Normalized + preemphasized PCM data
+size_t retainedSamples = 0;
 float previousSample = 0.0f;          // Updates to most recent previous sample
-
-float frame[FRAME_SIZE];              // Subset/frame of captured samples
 float hammingWindow[FRAME_SIZE];	  // Hamming window coefficients
-float windowedFrame[FRAME_SIZE]; 	  // hamming window application result. Needs its own array since the frames overlap, so we can't write over the frame data
+float windowedFrame[FFT_SIZE]; 	  	  // stores hamming window application + real component of FFT
+float fftImag[FFT_SIZE];			  // stores imaginary component of FFT
+uint16_t reversedBits[FFT_SIZE];	  // reversed bit values of each indice of FFT_SIZE
+float twiddleReal[FFT_SIZE / 2];	  // LUT for real twiddle factors
+float twiddleImag[FFT_SIZE / 2];	  // LUT for imaginary twiddle factors
+float powerSpectrum[SPECTRUM_SIZE];   // intermediate array for power spectrum bins
+MelFilter melFilters[MEL_FILTER_COUNT];
+float melWeights[SPECTRUM_SIZE * 2];
+float melEnergies[MEL_FILTER_COUNT];
+float dctLUT[MFCC_COUNT * MEL_FILTER_COUNT];
+float mfcc[MFCC_COUNT];
+float featureBuffer[FEATURE_FRAME_COUNT][MFCC_COUNT]; // ring buffer for 1s of continuous audio
 
-
+size_t featureWriteIndex = 0;
+size_t featureCount = 0;
 
 void setup() {
+
+	generateHammingWindow(hammingWindow, FRAME_SIZE);
+	generateBitReversalLUT(reversedBits, FFT_SIZE);
+	generateTwiddleLUT(twiddleReal, twiddleImag, FFT_SIZE);
+	generateMelFilterBank(melFilters, melWeights);
+	generateDctLUT(dctLUT);
+
     Serial.begin(115200);
 
     if (!microphone.begin()) {
@@ -50,11 +77,56 @@ void setup() {
 			delay(1000);
 		}
     }
-
-	// populate hamming window array
-	generateHammingWindow(hammingWindow, FRAME_SIZE);
 }
 
+static void appendFeatureVector(const float* features) {
+
+    memcpy(featureBuffer[featureWriteIndex], features, MFCC_COUNT * sizeof(float));
+
+    featureWriteIndex = (featureWriteIndex + 1) % FEATURE_FRAME_COUNT;
+
+    if (featureCount < FEATURE_FRAME_COUNT) {
+        featureCount++;
+    }
+}
+
+static void printFeatureStats() {
+
+    if (featureCount < FEATURE_FRAME_COUNT) {
+        Serial.printf("Filling feature buffer: %zu / %zu\n",
+                      featureCount, FEATURE_FRAME_COUNT);
+        return;
+    }
+
+    size_t invalidCount = 0;
+
+    float minC0 = INFINITY;
+    float maxC0 = -INFINITY;
+
+    for (size_t i = 0; i < FEATURE_FRAME_COUNT; i++) {
+
+        for (size_t j = 0; j < MFCC_COUNT; j++) {
+
+            if (!std::isfinite(featureBuffer[i][j])) {
+                invalidCount++;
+            }
+        }
+
+        minC0 = fminf(minC0, featureBuffer[i][0]);
+        maxC0 = fmaxf(maxC0, featureBuffer[i][0]);
+    }
+
+    Serial.printf(
+        "Features: %zu x %zu | Write index: %zu | "
+        "Invalid: %zu | C0 range: [%.2f, %.2f]\n",
+        featureCount,
+        MFCC_COUNT,
+        featureWriteIndex,
+        invalidCount,
+        minC0,
+        maxC0
+    );
+}
 
 void loop() {
 
@@ -80,10 +152,14 @@ void loop() {
 	}
 
 	// Normalize amplitude values & perform pre emphasis to amplify higher frequencies
-	preEmphasis(samples, processedSamples, count, previousSample);
+	preEmphasis(samples, processedSamples + retainedSamples, count, previousSample);
+	
+	size_t totalSamples = retainedSamples + count; 
+	size_t offset = 0;
+
 
 	// We now operate over frames of 480 entries of processedSamples[] at a time, and move forward by 320 entries to create overlapping frames
-	for (size_t offset = 0; offset + FRAME_SIZE <= count; offset += HOP_SIZE){
+	for (; offset + FRAME_SIZE <= totalSamples; offset += HOP_SIZE){
 
 		// Pointer to beginning of frame
 		const float* frame = processedSamples + offset; 
@@ -91,18 +167,28 @@ void loop() {
 		// Apply hamming window
 		applyWindow(frame, hammingWindow, windowedFrame, FRAME_SIZE);
 
-		// FFT:
-		// Pad windowedFrame to 512 bytes 
-		// apply Cooley–Tukey FFT algorithm
+		// Zero pad up to FFT_SIZE
+		for (size_t i = FRAME_SIZE; i < FFT_SIZE; i++){
+			windowedFrame[i] = 0.0f;
+		}
 
-		// Mel Filter Banks
+		// Initialize imaginary components
+		for (size_t i = 0; i < FFT_SIZE; i++){
+			fftImag[i] = 0.0f;
+		}
 
-		// Mean Normalized MFCC
+		bitReversePermutation(windowedFrame, fftImag, reversedBits, FFT_SIZE);
+		fftButterflies(windowedFrame, fftImag, twiddleReal, twiddleImag, FFT_SIZE);
+    	computePowerSpectrum(windowedFrame, fftImag, powerSpectrum, SPECTRUM_SIZE);
+		applyMelFilterBank(powerSpectrum, melFilters, melWeights, melEnergies);
+		logCompress(melEnergies, MEL_FILTER_COUNT);
+		computeMFCC(melEnergies, dctLUT, mfcc);
 
-		// Write back results
-
-
+		appendFeatureVector(mfcc);
 	}
+
+	retainedSamples = totalSamples - offset;
+	memmove(processedSamples, processedSamples + offset, retainedSamples * sizeof(float));
 
 
 	uint32_t now = millis();
@@ -110,8 +196,11 @@ void loop() {
 	// Print DMA overflow statistics every 5 seconds
 	// Note that we may want to reset processedSamples and previousSample state if DMA overflow occurs, since 
 	// it indicates a discontinuity in the captured audio
-	if (now - lastOverflowPrint >= 5000) {
+	if (now - lastOverflowPrint >= 500) {
 		microphone.printOverflowStats();
+
+		printFeatureStats();
+
 		lastOverflowPrint = now;
 	}
 }
