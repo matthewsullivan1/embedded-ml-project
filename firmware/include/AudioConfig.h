@@ -15,6 +15,8 @@ namespace AudioConfig {
     static_assert(FFT_SIZE >= FRAME_SIZE, "FFT_SIZE must be larger than frame");
     static_assert(FFT_SIZE >= 2 && (FFT_SIZE & (FFT_SIZE - 1)) == 0, "FFT_SIZE must be a power of two");
     static_assert(FFT_SIZE <= 65536, "FFT indices must fit within uint16_t");
+    static_assert(HOP_SIZE > 0, "HOP_SIZE must be nonzero");
+    static_assert(HOP_SIZE <= FRAME_SIZE,"HOP_SIZE must not exceed FRAME_SIZE");
 
     inline constexpr size_t SPECTRUM_SIZE = FFT_SIZE / 2 + 1;
 
@@ -28,6 +30,7 @@ namespace AudioConfig {
 
     inline constexpr size_t OBSERVATION_MS = 1000;
     inline constexpr size_t FEATURE_FRAME_COUNT = (SAMPLE_RATE * OBSERVATION_MS) / (1000 * HOP_SIZE);
+    inline constexpr size_t FEATURE_SIZE = FEATURE_FRAME_COUNT * MFCC_COUNT;
 
     // pre emphasis alpha value
     inline constexpr float ALPHA = .97f;

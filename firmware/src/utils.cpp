@@ -2,7 +2,6 @@
 #include "AudioConfig.h"
 
 #include <cmath>
-#include <iostream>
 #include <utility>
 
 /*
@@ -45,10 +44,6 @@ void applyWindow(const float* frame, const float* window, float* out, size_t cou
     for (size_t i = 0; i < count; i++){
         out[i] = frame[i] * window[i];
     }
-}
-
-void fft(float* real, float* imag, size_t count){
-
 }
 
 uint16_t reverseBits(uint16_t i) {
@@ -199,6 +194,8 @@ void generateMelFilterBank(MelFilter* filters, float* weights) {
     }
 }
 
+
+// FE 
 void applyMelFilterBank(const float* powerSpectrum, const MelFilter* filters, const float* weights, float* output) {
 
     for (size_t m = 0; m < AudioConfig::MEL_FILTER_COUNT; m++) {
@@ -222,6 +219,8 @@ void logCompress(float* energies, size_t count) {
     }
 }
 
+
+// FE
 void generateDctLUT(float* lut) {
 
     for (size_t n = 0; n < AudioConfig::MFCC_COUNT; n++) {
@@ -235,6 +234,7 @@ void generateDctLUT(float* lut) {
     }
 }
 
+// FE
 void computeMFCC(const float* logMelEnergies, const float* dctLUT, float* output) {
 
     for (size_t n = 0; n < AudioConfig::MFCC_COUNT; n++) {
