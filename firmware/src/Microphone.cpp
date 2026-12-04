@@ -49,7 +49,7 @@ bool IRAM_ATTR Microphone::onOverflow(i2s_chan_handle_t handle, i2s_event_data_t
     portENTER_CRITICAL_ISR(&mic->overflowMux_);
 
     mic->overflowCount_++;
-    mic->droppedBytes_++;
+    mic->droppedBytes_ += event->size;
 
     portEXIT_CRITICAL_ISR(&mic->overflowMux_);
 
