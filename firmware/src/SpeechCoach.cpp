@@ -18,6 +18,7 @@ void SpeechCoach::reset() {
     silenceStreakSec_ = 0.0f;
     pauseCountedThisStreak_ = false;
     fillerCooldownSteps_ = 0;
+    fillerStreak_ = 0;
     earlyWarnCooldownSteps_ = 0;
     prevFillerSoftProb_ = 0.0f;
     smoothedRisk_ = 0.0f;
@@ -69,18 +70,37 @@ CoachSnapshot SpeechCoach::update(
     }
     const float conf = probs[bestIdx];
 
-    // Combined filler confidence catches split "uh" + "um" frames (e.g. uh=38% + um=28% = 66%)
+    // Combined filler confidence catches split "uh" + "um" frames.
+    // Require either 2 consecutive filler frames (sustained hesitation) OR very high solo
+    // confidence so quick nasal words like "and" or "umbrella" do not falsely increment um/uh.
     const float combinedFiller = probs[2] + probs[3];
-    const bool isFullFiller =
+    const bool softFillerFrame =
         (combinedFiller >= kCombinedFillerThresh) ||
         (bestIdx == 2 && probs[2] >= kUhSoloThresh) ||
         (bestIdx == 3 && probs[3] >= kUmSoloThresh);
+    const bool instantFillerFrame =
+        (bestIdx == 2 && probs[2] >= kUhInstantThresh) ||
+        (bestIdx == 3 && probs[3] >= kUmInstantThresh);
+
+    if (softFillerFrame) {
+        if (fillerStreak_ < 255) {
+            fillerStreak_++;
+        }
+    } else {
+        fillerStreak_ = 0;
+    }
+
+    const bool isFullFiller = instantFillerFrame || (fillerStreak_ >= 2);
 
     uint8_t displayLabel = bestIdx;
     float displayConf = conf;
     if (isFullFiller) {
         displayLabel = (probs[2] >= probs[3]) ? 2 : 3;
         displayConf = fmaxf(probs[displayLabel], combinedFiller);
+    } else if (softFillerFrame && bestIdx >= 2) {
+        // Brief 1-step nasal blip (e.g. "and") stays shown as speech unless sustained
+        displayLabel = 1;
+        displayConf = probs[1];
     }
 
     const bool isVoiced = (probs[0] < 0.45f);

@@ -35,9 +35,11 @@ struct CoachSnapshot {
 class SpeechCoach {
 public:
     static constexpr size_t kWindowSteps = 250;     // 250 * 0.24s = 60 seconds
-    static constexpr float kCombinedFillerThresh = 0.58f;
-    static constexpr float kUhSoloThresh = 0.46f;   // "uh" is shorter/softer than "um"
-    static constexpr float kUmSoloThresh = 0.62f;
+    static constexpr float kCombinedFillerThresh = 0.60f;
+    static constexpr float kUhSoloThresh = 0.48f;   // sustained "uh" threshold (2 steps)
+    static constexpr float kUmSoloThresh = 0.68f;   // sustained "um" threshold (2 steps)
+    static constexpr float kUhInstantThresh = 0.78f; // single-step crisp "uh" threshold
+    static constexpr float kUmInstantThresh = 0.86f; // single-step crisp "um" (rejects quick "and")
     static constexpr float kSilenceThresh = 0.60f;
     static constexpr float kPauseAlertSec = 2.0f;
     static constexpr float kEarlyWarnThresh = 0.55f;
@@ -74,6 +76,7 @@ private:
     float silenceStreakSec_ = 0.0f;
     bool pauseCountedThisStreak_ = false;
     uint8_t fillerCooldownSteps_ = 0;
+    uint8_t fillerStreak_ = 0;
     uint8_t earlyWarnCooldownSteps_ = 0;
     float prevFillerSoftProb_ = 0.0f;
     float smoothedRisk_ = 0.0f;

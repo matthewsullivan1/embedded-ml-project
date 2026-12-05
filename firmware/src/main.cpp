@@ -33,10 +33,13 @@ constexpr size_t kReadChunkSize = HOP_SIZE;
 constexpr size_t kInferenceStepFrames = 12;
 
 int16_t samples[kReadChunkSize];
+int16_t dcBlockedSamples[kReadChunkSize];
 float inferenceInput[FEATURE_FRAME_COUNT][MFCC_COUNT];
 volatile bool inferenceBusy = false;
 TaskHandle_t inferenceTaskHandle = nullptr;
 size_t chunksSinceInference = 0;
+float dcOffsetEstimate = 0.0f;
+bool dcOffsetInitialized = false;
 
 // Shared lightweight acoustic snapshot written on Core 1 and read on Core 0
 volatile float g_livePaceSps = 0.0f;
@@ -314,7 +317,25 @@ void loop() {
         return;
     }
 
-    speechMetrics.update(samples, count, millis());
+    // Remove the XIAO PDM mic's constant DC offset before measuring room noise and syllable pace
+    if (!dcOffsetInitialized) {
+        float sum = 0.0f;
+        for (size_t i = 0; i < count; i++) {
+            sum += static_cast<float>(samples[i]);
+        }
+        dcOffsetEstimate = sum / static_cast<float>(count);
+        dcOffsetInitialized = true;
+    }
+    for (size_t i = 0; i < count; i++) {
+        const float s = static_cast<float>(samples[i]);
+        dcOffsetEstimate = 0.999f * dcOffsetEstimate + 0.001f * s;
+        float ac = s - dcOffsetEstimate;
+        if (ac > 32767.0f) ac = 32767.0f;
+        if (ac < -32768.0f) ac = -32768.0f;
+        dcBlockedSamples[i] = static_cast<int16_t>(ac);
+    }
+
+    speechMetrics.update(dcBlockedSamples, count, millis());
     g_livePaceSps = speechMetrics.smoothedPace();
     g_liveLoudness = speechMetrics.currentLevel();
     g_noiseFloor = speechMetrics.noiseFloor();
