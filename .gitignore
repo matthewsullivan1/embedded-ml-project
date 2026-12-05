@@ -10,4 +10,5 @@
 
 __pycache__/
 ml/datasets/raw/
+ml/artifacts
 docs/

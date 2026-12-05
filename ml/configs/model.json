@@ -1,0 +1,10 @@
+{
+  "classes": ["silence", "speech", "uh", "um"],
+  "batch_size": 32,
+  "epochs": 30,
+  "learning_rate": 0.001,
+  "train_split": 0.7,
+  "val_split": 0.15,
+  "test_split": 0.15,
+  "random_seed": 42
+}
