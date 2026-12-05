@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 from sklearn.metrics import classification_report, confusion_matrix
+from sklearn.utils.class_weight import compute_class_weight
 from tensorflow import keras
 
 from training.dataset import load_config, load_dataset, split_dataset
@@ -57,6 +58,12 @@ def main():
         help="Train on fake generated data to test the pipeline",
     )
     parser.add_argument(
+        "--npz",
+        type=Path,
+        default=None,
+        help="Path to pre-split MFCC .npz file (e.g. from prepare_podcastfillers.py)",
+    )
+    parser.add_argument(
         "--epochs",
         type=int,
         default=None,
@@ -68,23 +75,41 @@ def main():
     model_config = load_config(ML_DIR / "configs" / "model.json")
     classes = model_config["classes"]
 
-    # 1. Load data (real .wav files or fake dummy grids)
-    if args.dummy:
-        print("Running in DUMMY mode with generated fake data...")
-        X, y = make_dummy_data(audio_config, model_config)
-        epochs = args.epochs or 25
-    else:
-        print(f"Loading .wav files from {args.data_dir}...")
-        X, y = load_dataset(args.data_dir, audio_config, model_config)
+    # 1. Load data (pre-split .npz, fake dummy grids, or raw .wav folders)
+    if args.npz is not None:
+        print(f"Loading pre-split MFCC dataset from {args.npz}...")
+        data = np.load(args.npz)
+        X_train, y_train = data["X_train"], data["y_train"]
+        X_val, y_val = data["X_val"], data["y_val"]
+        X_test, y_test = data["X_test"], data["y_test"]
         epochs = args.epochs or model_config["epochs"]
+    else:
+        if args.dummy:
+            print("Running in DUMMY mode with generated fake data...")
+            X, y = make_dummy_data(audio_config, model_config)
+            epochs = args.epochs or 25
+        else:
+            print(f"Loading .wav files from {args.data_dir}...")
+            X, y = load_dataset(args.data_dir, audio_config, model_config)
+            epochs = args.epochs or model_config["epochs"]
 
-    print(f"Loaded {len(X)} clips with shape {X.shape[1:]}")
+        print(f"Loaded {len(X)} clips with shape {X.shape[1:]}")
 
-    # 2. Split into train (70%), val (15%), and test (15%)
-    (X_train, y_train), (X_val, y_val), (X_test, y_test) = split_dataset(
-        X, y, model_config
-    )
+        # 2. Split into train (70%), val (15%), and test (15%)
+        (X_train, y_train), (X_val, y_val), (X_test, y_test) = split_dataset(
+            X, y, model_config
+        )
+
     print(f"Splits -> train: {len(X_train)}, val: {len(X_val)}, test: {len(X_test)}")
+
+    unique_classes = np.unique(y_train)
+    weights = compute_class_weight(
+        class_weight="balanced",
+        classes=unique_classes,
+        y=y_train,
+    )
+    class_weight_dict = {int(c): float(w) for c, w in zip(unique_classes, weights)}
+    print(f"Class weights: {class_weight_dict}")
 
     # 3. Build the tiny CNN model
     input_shape = (
@@ -123,6 +148,7 @@ def main():
         validation_data=(X_val, y_val),
         batch_size=model_config["batch_size"],
         epochs=epochs,
+        class_weight=class_weight_dict,
         callbacks=callbacks,
     )
 

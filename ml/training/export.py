@@ -114,6 +114,29 @@ def verify_tflite(
     return probs[0]
 
 
+def sample_balanced(
+    X: np.ndarray,
+    y: np.ndarray,
+    total_samples: int = 100,
+    seed: int = 42,
+) -> np.ndarray:
+    """Pick an even mix across every class for int8 quantization calibration."""
+    rng = np.random.default_rng(seed)
+    unique_labels = np.unique(y)
+    per_class = max(1, total_samples // len(unique_labels))
+
+    chosen = []
+    for label in unique_labels:
+        idx = np.where(y == label)[0]
+        take = min(per_class, len(idx))
+        picked = rng.choice(idx, size=take, replace=False)
+        chosen.append(picked)
+
+    combined = np.concatenate(chosen)
+    rng.shuffle(combined)
+    return X[combined[:total_samples]]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Export trained model to int8 TFLite + C header")
     parser.add_argument(
@@ -139,6 +162,12 @@ def main():
         action="store_true",
         help="Use generated dummy data for int8 calibration",
     )
+    parser.add_argument(
+        "--npz",
+        type=Path,
+        default=None,
+        help="Path to pre-split MFCC .npz file for int8 calibration",
+    )
     args = parser.parse_args()
 
     audio_config = load_config(ML_DIR / "configs" / "audio.json")
@@ -155,14 +184,19 @@ def main():
 
     model = keras.models.load_model(args.model)
 
-    if args.dummy:
+    if args.npz is not None:
+        print(f"Using pre-split MFCC data from {args.npz} for int8 calibration...")
+        data = np.load(args.npz)
+        X, y = data["X_train"], data["y_train"]
+    elif args.dummy:
         print("Using dummy data for int8 calibration...")
-        X, _ = make_dummy_data(audio_config, model_config)
+        X, y = make_dummy_data(audio_config, model_config)
     else:
         print(f"Loading calibration .wav files from {args.data_dir}...")
-        X, _ = load_dataset(args.data_dir, audio_config, model_config)
+        X, y = load_dataset(args.data_dir, audio_config, model_config)
 
-    tflite_bytes = convert_to_tflite(model, X)
+    calibration = sample_balanced(X, y, total_samples=100, seed=model_config["random_seed"])
+    tflite_bytes = convert_to_tflite(model, calibration)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     tflite_path = args.out_dir / "model.tflite"
@@ -171,8 +205,8 @@ def main():
     tflite_path.write_bytes(tflite_bytes)
     write_c_header(tflite_bytes, header_path, classes, input_shape)
 
-    keras_probs = model.predict(X[:1], verbose=0)[0]
-    tflite_probs = verify_tflite(tflite_path, X[:1], len(classes))
+    keras_probs = model.predict(calibration[:1], verbose=0)[0]
+    tflite_probs = verify_tflite(tflite_path, calibration[:1], len(classes))
 
     keras_bytes = args.model.stat().st_size
     tflite_size = len(tflite_bytes)
