@@ -348,7 +348,7 @@ def main():
     parser = argparse.ArgumentParser(description="Live web dashboard for ESP32-S3 Speaking Coach")
     parser.add_argument("--port", type=str, default=None, help="USB serial port (auto-detected if omitted)")
     parser.add_argument("--baud", type=int, default=115200)
-    parser.add_argument("--http-port", type=int, default=8765)
+    parser.add_argument("--http-port", type=int, default=8899)
     args = parser.parse_args()
 
     port = args.port or find_default_port()
