@@ -12,14 +12,14 @@ public:
     static constexpr size_t kNumClasses = ModelRunner::kNumClasses;
     static constexpr size_t kEmbDim = ModelRunner::kEmbeddingDim;
 
-    // Blending & cosine-similarity softmax constants validated in ml/training/eval_adaptation.py
-    static constexpr float kBlendAlpha = 0.35f;
+    // Give personal prototypes strong weight (50%) so your own "uh"/"um"/accent stands out
+    static constexpr float kBlendAlpha = 0.50f;
     static constexpr float kCosineTemp = 8.0f;
 
-    // Calibration timing (at ~240 ms per inference step):
-    // 4 warmup steps (~1s) to let user react + 12 captured steps (~3s) per class
+    // Voice-gated calibration: skip 4 warmup steps (~1s), then collect 8 clean samples per class
     static constexpr size_t kWarmupStepsPerClass = 4;
-    static constexpr size_t kCaptureStepsPerClass = 12;
+    static constexpr size_t kTargetSamplesPerClass = 8;
+    static constexpr size_t kMaxStepsPerClass = 60;  // ~14s timeout safety per class
 
     bool begin();
 
@@ -30,8 +30,12 @@ public:
     void startCalibration();
     void resetCalibration();
 
-    // Feed one live embedding while calibrating; returns true when all 4 classes finish
-    bool feedCalibrationStep(const float embedding[kEmbDim]);
+    // Feed one live embedding + base probabilities while calibrating.
+    // Skips silent frames during speech/uh/um capture so prototypes stay pure voice.
+    bool feedCalibrationStep(
+        const float embedding[kEmbDim],
+        const float baseProbs[kNumClasses]
+    );
 
     // Blend general DS-CNN probabilities with personal voice prototype similarities
     void adapt(
@@ -44,15 +48,14 @@ private:
     float prototypes_[kNumClasses][kEmbDim] = {};
     bool calibrated_ = false;
 
-    // Active calibration state
     bool calibrating_ = false;
     size_t calClassIdx_ = 0;
-    size_t calStepInClass_ = 0;
+    size_t calElapsedSteps_ = 0;
     float accum_[kNumClasses][kEmbDim] = {};
     size_t accumCounts_[kNumClasses] = {};
 
     static void l2Normalize(const float in[kEmbDim], float out[kEmbDim]);
     void saveToFlash();
     bool loadFromFlash();
-    void announceCurrentClass() const;
+    void announceProgress() const;
 };

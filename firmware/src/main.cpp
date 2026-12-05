@@ -113,7 +113,7 @@ static void inferenceTask(void* /*param*/) {
         uint32_t elapsedMs = 0;
         if (modelRunner.predict(inferenceInput, baseProbs, embedding, elapsedMs)) {
             if (personalAdapter.isCalibrating()) {
-                personalAdapter.feedCalibrationStep(embedding);
+                personalAdapter.feedCalibrationStep(embedding, baseProbs);
             } else {
                 personalAdapter.adapt(baseProbs, embedding, finalProbs);
                 lastSnap = speechCoach.update(inferenceInput, finalProbs, stepSec);

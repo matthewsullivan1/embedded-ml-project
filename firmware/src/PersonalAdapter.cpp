@@ -9,10 +9,10 @@ namespace {
 constexpr const char* kNvsNamespace = "voice_adapt";
 constexpr const char* kNvsKeyProtos = "protos_v1";
 constexpr const char* kCalPrompts[PersonalAdapter::kNumClasses] = {
-    "Stay QUIET for 4 seconds...",
-    "Talk NORMALLY (any sentence) for 4 seconds...",
-    "Say 'UH' / 'EHH' a few times (4 seconds)...",
-    "Say 'UM' / 'UMM' a few times (4 seconds)..."
+    "Stay QUIET until 8/8 fills...",
+    "Talk NORMALLY (no fillers) until 8/8 fills...",
+    "Say 'UH' or 'EHH' repeatedly until 8/8 fills (silence is skipped)...",
+    "Say 'UM' or 'UMM' repeatedly until 8/8 fills (silence is skipped)..."
 };
 }  // namespace
 
@@ -78,53 +78,66 @@ void PersonalAdapter::resetCalibration() {
 void PersonalAdapter::startCalibration() {
     calibrating_ = true;
     calClassIdx_ = 0;
-    calStepInClass_ = 0;
+    calElapsedSteps_ = 0;
     memset(accum_, 0, sizeof(accum_));
     memset(accumCounts_, 0, sizeof(accumCounts_));
 
-    Serial.println("\n=== ON-DEVICE VOICE & ACCENT ADAPTATION (16s) ===");
-    announceCurrentClass();
+    Serial.println("\n=== VOICE-GATED ON-DEVICE ADAPTATION ===");
+    announceProgress();
 }
 
-void PersonalAdapter::announceCurrentClass() const {
+void PersonalAdapter::announceProgress() const {
+    if (!Serial || Serial.availableForWrite() < 120) {
+        return;
+    }
     Serial.printf(
-        "\n[CALIBRATE %zu/%zu - %s] %s\n",
+        "@JSON {\"type\":\"cal\",\"step\":%zu,\"total\":%zu,\"class\":\"%s\","
+        "\"captured\":%zu,\"needed\":%zu,\"prompt\":\"%s\"}\n",
         calClassIdx_ + 1,
         kNumClasses,
         ModelRunner::kClassNames[calClassIdx_],
-        kCalPrompts[calClassIdx_]
-    );
-    Serial.printf(
-        "@JSON {\"type\":\"cal\",\"step\":%zu,\"total\":%zu,\"class\":\"%s\",\"prompt\":\"%s\"}\n",
-        calClassIdx_ + 1,
-        kNumClasses,
-        ModelRunner::kClassNames[calClassIdx_],
+        accumCounts_[calClassIdx_],
+        kTargetSamplesPerClass,
         kCalPrompts[calClassIdx_]
     );
 }
 
-bool PersonalAdapter::feedCalibrationStep(const float embedding[kEmbDim]) {
+bool PersonalAdapter::feedCalibrationStep(
+    const float embedding[kEmbDim],
+    const float baseProbs[kNumClasses]
+) {
     if (!calibrating_) {
         return false;
     }
 
-    calStepInClass_++;
+    calElapsedSteps_++;
 
-    // Skip initial warmup steps so the speaker has time to read the prompt
-    if (calStepInClass_ > kWarmupStepsPerClass) {
-        float normEmb[kEmbDim];
-        l2Normalize(embedding, normEmb);
-        for (size_t i = 0; i < kEmbDim; i++) {
-            accum_[calClassIdx_][i] += normEmb[i];
+    // Skip initial warmup steps so the user has ~1s to read the prompt
+    if (calElapsedSteps_ > kWarmupStepsPerClass) {
+        // Voice gate: for silence (class 0) accept quiet frames; for speech/uh/um ignore silent gaps
+        const bool isSilence = (baseProbs[0] >= 0.45f);
+        const bool accept = (calClassIdx_ == 0) ? true : !isSilence;
+
+        if (accept) {
+            float normEmb[kEmbDim];
+            l2Normalize(embedding, normEmb);
+            for (size_t i = 0; i < kEmbDim; i++) {
+                accum_[calClassIdx_][i] += normEmb[i];
+            }
+            accumCounts_[calClassIdx_]++;
+            announceProgress();
         }
-        accumCounts_[calClassIdx_]++;
     }
 
-    const size_t totalStepsPerClass = kWarmupStepsPerClass + kCaptureStepsPerClass;
-    if (calStepInClass_ >= totalStepsPerClass) {
-        // Finalize this class prototype
+    const bool classDone =
+        (accumCounts_[calClassIdx_] >= kTargetSamplesPerClass) ||
+        (calElapsedSteps_ >= kMaxStepsPerClass);
+
+    if (classDone) {
         const float invCount =
-            (accumCounts_[calClassIdx_] > 0) ? (1.0f / static_cast<float>(accumCounts_[calClassIdx_])) : 1.0f;
+            (accumCounts_[calClassIdx_] > 0)
+                ? (1.0f / static_cast<float>(accumCounts_[calClassIdx_]))
+                : 1.0f;
         float avg[kEmbDim];
         for (size_t i = 0; i < kEmbDim; i++) {
             avg[i] = accum_[calClassIdx_][i] * invCount;
@@ -132,7 +145,7 @@ bool PersonalAdapter::feedCalibrationStep(const float embedding[kEmbDim]) {
         l2Normalize(avg, prototypes_[calClassIdx_]);
 
         calClassIdx_++;
-        calStepInClass_ = 0;
+        calElapsedSteps_ = 0;
 
         if (calClassIdx_ >= kNumClasses) {
             calibrating_ = false;
@@ -142,7 +155,7 @@ bool PersonalAdapter::feedCalibrationStep(const float embedding[kEmbDim]) {
             Serial.println("@JSON {\"type\":\"cal_done\",\"calibrated\":true}");
             return true;
         }
-        announceCurrentClass();
+        announceProgress();
     }
     return false;
 }

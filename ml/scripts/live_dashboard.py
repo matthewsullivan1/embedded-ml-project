@@ -63,7 +63,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
       </div>
       <div class="btns">
-        <button class="primary" onclick="sendCmd('c')">Adapt to My Voice (16s)</button>
+        <button class="primary" onclick="sendCmd('c')">Adapt to My Voice</button>
         <button onclick="sendCmd('r')">Reset Voice</button>
         <button onclick="sendCmd('x')">Reset 1-Min Stats</button>
       </div>
@@ -74,18 +74,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <div class="row">
       <div class="card">
         <h2>Fluency rating (last 60s)</h2>
+        <div class="sub" style="margin-top:-6px; margin-bottom:10px;">Starts at 100. Drops when you say um/uh, freeze mid-sentence, or sound flat.</div>
         <div style="display:flex; align-items:baseline; gap:12px;">
-          <div id="fluency-num" class="big">--</div>
+          <div id="fluency-num" class="big">100</div>
           <div style="color:var(--muted); font-size:16px;">/ 100</div>
-          <span id="style-badge" class="badge b-base" style="margin-left:auto;">--</span>
+          <span id="style-badge" class="badge b-base" style="margin-left:auto;">READY</span>
         </div>
         <div id="alert-pill">Listening...</div>
         <div class="bar-row" style="margin-top:16px;">
-          <div class="bar-head"><span>Early hesitation risk</span><span id="risk-pct">0%</span></div>
+          <div class="bar-head"><span>Early hesitation risk (stalling / dragging vowels)</span><span id="risk-pct">0%</span></div>
           <div class="track"><div id="risk-bar" class="fill" style="width:0%; background:var(--amber);"></div></div>
         </div>
         <div class="bar-row" style="margin-bottom:0;">
-          <div class="bar-head"><span>Expressiveness (non-monotone)</span><span id="expr-pct">--</span></div>
+          <div class="bar-head"><span>Expressiveness (0=monotone robot, 100=lively)</span><span id="expr-pct">--</span></div>
           <div class="track"><div id="expr-bar" class="fill" style="width:0%; background:var(--purple);"></div></div>
         </div>
       </div>
@@ -160,7 +161,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       if (d.type === "cal") {
         banner.style.display = "block";
-        banner.textContent = `Calibrating your voice (${d.step}/${d.total} - ${d.class}): ${d.prompt}`;
+        const progress = (d.captured !== undefined && d.needed) ? ` [${d.captured}/${d.needed} captured]` : "";
+        banner.textContent = `Step ${d.step}/${d.total} (${d.class})${progress}: ${d.prompt}`;
         return;
       }
       if (d.type === "cal_done") {

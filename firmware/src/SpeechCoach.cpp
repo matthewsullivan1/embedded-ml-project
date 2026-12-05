@@ -4,15 +4,24 @@
 #include <cmath>
 #include <cstring>
 
+namespace {
+float clampf(float v, float lo, float hi) {
+    return (v < lo) ? lo : ((v > hi) ? hi : v);
+}
+}  // namespace
+
 void SpeechCoach::reset() {
     memset(history_, 0, sizeof(history_));
     writeIdx_ = 0;
     count_ = 0;
+    hasSpoken_ = false;
     silenceStreakSec_ = 0.0f;
     pauseCountedThisStreak_ = false;
     fillerCooldownSteps_ = 0;
     earlyWarnCooldownSteps_ = 0;
     prevFillerSoftProb_ = 0.0f;
+    smoothedRisk_ = 0.0f;
+    smoothedExpress_ = 55.0f;
 }
 
 void SpeechCoach::extractAcoustics(
@@ -58,9 +67,28 @@ CoachSnapshot SpeechCoach::update(
     }
     const float conf = probs[bestIdx];
 
-    // 1. Track silence streak and rising-edge awkward pauses (>= 2.0s)
+    // Combined filler confidence catches split "uh" + "um" frames (e.g. uh=38% + um=28% = 66%)
+    const float combinedFiller = probs[2] + probs[3];
+    const bool isFullFiller =
+        (combinedFiller >= kCombinedFillerThresh) ||
+        (bestIdx == 2 && probs[2] >= kUhSoloThresh) ||
+        (bestIdx == 3 && probs[3] >= kUmSoloThresh);
+
+    uint8_t displayLabel = bestIdx;
+    float displayConf = conf;
+    if (isFullFiller) {
+        displayLabel = (probs[2] >= probs[3]) ? 2 : 3;
+        displayConf = fmaxf(probs[displayLabel], combinedFiller);
+    }
+
+    const bool isVoiced = (probs[0] < 0.45f);
+    if (isVoiced) {
+        hasSpoken_ = true;
+    }
+
+    // 1. Track awkward pauses (>= 2.0s) ONLY after the speaker has actually started talking
     bool pauseEvent = false;
-    if (bestIdx == 0 && conf >= kFillerThreshold) {
+    if (hasSpoken_ && bestIdx == 0 && conf >= kSilenceThresh) {
         silenceStreakSec_ = (silenceStreakSec_ == 0.0f) ? 1.0f : (silenceStreakSec_ + stepSec);
         if (silenceStreakSec_ >= kPauseAlertSec && !pauseCountedThisStreak_) {
             pauseEvent = true;
@@ -71,54 +99,43 @@ CoachSnapshot SpeechCoach::update(
         pauseCountedThisStreak_ = false;
     }
 
-    // 2. De-duplicate filler events (cooldown of 3 steps ~ 0.72s prevents counting 1 "um" four times)
+    // 2. De-duplicate filler events (cooldown of 3 steps ~ 0.72s prevents counting 1 filler 4 times)
     if (fillerCooldownSteps_ > 0) {
         fillerCooldownSteps_--;
     }
     bool uhEvent = false;
     bool umEvent = false;
-    if ((bestIdx == 2 || bestIdx == 3) && conf >= kFillerThreshold && fillerCooldownSteps_ == 0) {
-        uhEvent = (bestIdx == 2);
-        umEvent = (bestIdx == 3);
+    if (isFullFiller && fillerCooldownSteps_ == 0) {
+        uhEvent = (displayLabel == 2);
+        umEvent = (displayLabel == 3);
         fillerCooldownSteps_ = 3;
     }
 
-    // 3. Compute speaker's recent baseline spectral flux during normal speech (past 60s)
+    // 3. Speaker's recent baseline spectral flux during steady speech (past 60s)
     float speechFluxSum = 0.0f;
-    size_t speechFrames = 0;
+    size_t steadySpeechCount = 0;
     for (size_t i = 0; i < count_; i++) {
-        if (history_[i].label == 1) {
+        if (history_[i].label == 1 && history_[i].probs[1] >= 0.65f) {
             speechFluxSum += history_[i].flux;
-            speechFrames++;
+            steadySpeechCount++;
         }
     }
-    const float baselineFlux = (speechFrames >= 5) ? (speechFluxSum / static_cast<float>(speechFrames)) : 12.0f;
+    const float baselineFlux =
+        (steadySpeechCount >= 5) ? (speechFluxSum / static_cast<float>(steadySpeechCount)) : 22.0f;
 
-    // 4. Pre-filler Early Hesitation Risk (0.0 .. 1.0)
-    // Combines 3 precursors right before a speaker blurts out "uh"/"um":
-    //   (a) soft filler probability rising into the 0.15..0.64 gray zone
-    //   (b) vowel stretching (voiced audio with flux well below speaker's normal speech flux)
-    //   (c) micro-pause stall (recent brief silence followed by restarting speech)
-    const float fillerSoftProb = probs[2] + probs[3];
-    const float fillerSlope = fmaxf(0.0f, fillerSoftProb - prevFillerSoftProb_);
-    prevFillerSoftProb_ = fillerSoftProb;
+    // 4. Smoothed Pre-filler Early Hesitation Risk (0.0 .. 1.0)
+    const float fillerSlope = fmaxf(0.0f, combinedFiller - prevFillerSoftProb_);
+    prevFillerSoftProb_ = combinedFiller;
 
-    float risk = 0.0f;
-    const bool isFullFiller = ((bestIdx == 2 || bestIdx == 3) && conf >= kFillerThreshold);
-    const bool isVoiced = (probs[0] < 0.45f);
-
+    float instantRisk = 0.0f;
     if (!isFullFiller && isVoiced) {
-        // Precursor A: soft filler probability & upward slope
-        const float softSignal = fminf(1.0f, fillerSoftProb / 0.55f);
-        const float slopeSignal = fminf(1.0f, fillerSlope / 0.25f);
-
-        // Precursor B: vowel stretching (steady/flat MFCC spectrum while speaking)
+        const float softSignal = clampf((combinedFiller - 0.10f) / 0.45f, 0.0f, 1.0f);
+        const float slopeSignal = clampf(fillerSlope / 0.22f, 0.0f, 1.0f);
         const float fluxRatio = flux / fmaxf(baselineFlux, 1.0f);
-        const float stretchSignal = (fluxRatio < 0.75f) ? fminf(1.0f, (0.75f - fluxRatio) / 0.45f) : 0.0f;
+        const float stretchSignal = clampf((0.78f - fluxRatio) / 0.45f, 0.0f, 1.0f);
 
-        // Precursor C: recent micro-pause in last 5 steps (~1.2s)
         bool recentMicroPause = false;
-        const size_t lookback = (count_ < 5) ? count_ : 5;
+        const size_t lookback = (count_ < 4) ? count_ : 4;
         for (size_t k = 1; k <= lookback; k++) {
             const size_t idx = (writeIdx_ + kWindowSteps - k) % kWindowSteps;
             if (history_[idx].label == 0) {
@@ -126,25 +143,30 @@ CoachSnapshot SpeechCoach::update(
                 break;
             }
         }
-        const float microPauseBoost = recentMicroPause ? 0.20f : 0.0f;
-
-        risk = 0.45f * softSignal + 0.25f * slopeSignal + 0.25f * stretchSignal + microPauseBoost;
-        risk = fminf(1.0f, fmaxf(0.0f, risk));
+        const float microPauseBoost = recentMicroPause ? 0.18f : 0.0f;
+        instantRisk = clampf(
+            0.45f * softSignal + 0.22f * slopeSignal + 0.25f * stretchSignal + microPauseBoost,
+            0.0f,
+            1.0f
+        );
     }
+
+    // Smooth with EMA so the hesitation meter glides instead of flashing 0 -> 90 -> 0
+    smoothedRisk_ = 0.55f * smoothedRisk_ + 0.45f * instantRisk;
 
     if (earlyWarnCooldownSteps_ > 0) {
         earlyWarnCooldownSteps_--;
     }
     bool earlyWarnEvent = false;
-    if (!isFullFiller && risk >= kEarlyWarnThreshold && earlyWarnCooldownSteps_ == 0) {
+    if (!isFullFiller && smoothedRisk_ >= kEarlyWarnThresh && earlyWarnCooldownSteps_ == 0) {
         earlyWarnEvent = true;
-        earlyWarnCooldownSteps_ = 5;  // ~1.2s cooldown
+        earlyWarnCooldownSteps_ = 6;  // ~1.4s cooldown
     }
 
     // 5. Append step to the 60-second rolling ring buffer
     StepRecord rec{};
     memcpy(rec.probs, probs, sizeof(rec.probs));
-    rec.label = bestIdx;
+    rec.label = displayLabel;
     rec.energy = energy;
     rec.flux = flux;
     rec.uhEvent = uhEvent;
@@ -164,9 +186,10 @@ CoachSnapshot SpeechCoach::update(
     uint16_t pauses60 = 0;
     uint16_t warns60 = 0;
     size_t voicedSteps = 0;
+    size_t pureSpeechSteps = 0;
     float eSum = 0.0f;
     float eSqSum = 0.0f;
-    float voicedFluxSum = 0.0f;
+    float pureFluxSum = 0.0f;
 
     for (size_t i = 0; i < count_; i++) {
         const StepRecord& r = history_[i];
@@ -177,62 +200,69 @@ CoachSnapshot SpeechCoach::update(
 
         if (r.label != 0) {
             voicedSteps++;
+        }
+        // Only measure loudness/pitch expressiveness inside pure steady speech (no silence-edge drops!)
+        if (r.label == 1 && r.probs[1] >= 0.65f) {
+            pureSpeechSteps++;
             eSum += r.energy;
             eSqSum += r.energy * r.energy;
-            voicedFluxSum += r.flux;
+            pureFluxSum += r.flux;
         }
     }
 
     const float windowSec = static_cast<float>(count_) * stepSec;
-    const float normMinutes = fmaxf(windowSec / 60.0f, 10.0f / 60.0f);
+    const float normMinutes = fmaxf(windowSec / 60.0f, 15.0f / 60.0f);
     const float fillersPerMin = static_cast<float>(uh60 + um60) / normMinutes;
     const float pausesPerMin = static_cast<float>(pauses60) / normMinutes;
 
-    // Expressiveness (0..100): measures loudness dynamics + spectral articulation during voiced speech
-    float expressiveness = 50.0f;
-    if (voicedSteps >= 5) {
-        const float meanE = eSum / static_cast<float>(voicedSteps);
-        const float varE = fmaxf(0.0f, (eSqSum / static_cast<float>(voicedSteps)) - meanE * meanE);
+    // Expressiveness (0..100): compares loudness variation (stdE) & articulation (flux) during speech
+    if (pureSpeechSteps >= 6) {
+        const float meanE = eSum / static_cast<float>(pureSpeechSteps);
+        const float varE = fmaxf(0.0f, (eSqSum / static_cast<float>(pureSpeechSteps)) - meanE * meanE);
         const float stdE = sqrtf(varE);
-        const float avgFlux = voicedFluxSum / static_cast<float>(voicedSteps);
+        const float avgFlux = pureFluxSum / static_cast<float>(pureSpeechSteps);
 
-        // Typical expressive speech has C0 std ~ 15..55 and MFCC flux ~ 10..26
-        const float energyScore = fminf(1.0f, stdE / 40.0f) * 50.0f;
-        const float fluxScore = fminf(1.0f, avgFlux / 22.0f) * 50.0f;
-        expressiveness = fminf(100.0f, energyScore + fluxScore);
+        // Flat monotone robot: stdE ~ 5-15, avgFlux ~ 12-18
+        // Lively expressive speaker: stdE ~ 35-70, avgFlux ~ 28-45
+        const float energyScore = clampf((stdE - 8.0f) / 45.0f, 0.0f, 1.0f) * 55.0f;
+        const float fluxScore = clampf((avgFlux - 14.0f) / 24.0f, 0.0f, 1.0f) * 45.0f;
+        const float rawExpress = clampf(energyScore + fluxScore, 0.0f, 100.0f);
+        smoothedExpress_ = 0.80f * smoothedExpress_ + 0.20f * rawExpress;
     }
 
-    // Overall Fluency Rating (0..100)
+    // Overall Fluency Rating (0..100): stays at 100 ("READY") until the user starts talking
     float fluency = 100.0f;
-    fluency -= fminf(45.0f, fillersPerMin * 4.5f);      // ~10 fillers/min = -45 pts
-    fluency -= fminf(25.0f, pausesPerMin * 5.0f);       // ~5 awkward pauses/min = -25 pts
-    if (voicedSteps >= 10 && expressiveness < 45.0f) {
-        fluency -= (45.0f - expressiveness) * 0.45f;    // monotone penalty
-    }
-    fluency -= fminf(10.0f, static_cast<float>(warns60) * 1.2f);
-    fluency = fminf(100.0f, fmaxf(0.0f, fluency));
+    const char* deliveryTag = "READY";
 
-    const char* deliveryTag = "STEADY";
-    const float voicedRatio = static_cast<float>(voicedSteps) / static_cast<float>(count_ > 0 ? count_ : 1);
-    if (voicedRatio < 0.15f) {
-        deliveryTag = "QUIET";
-    } else if (fillersPerMin >= 8.0f || pausesPerMin >= 4.0f) {
-        deliveryTag = "HESITANT";
-    } else if (expressiveness < 38.0f) {
-        deliveryTag = "MONOTONE";
-    } else if (expressiveness >= 68.0f && fillersPerMin <= 3.0f) {
-        deliveryTag = "EXPRESSIVE";
+    if (voicedSteps >= 4) {
+        fluency -= fminf(45.0f, fillersPerMin * 4.5f);
+        fluency -= fminf(25.0f, pausesPerMin * 5.0f);
+        if (pureSpeechSteps >= 8 && smoothedExpress_ < 40.0f) {
+            fluency -= (40.0f - smoothedExpress_) * 0.45f;
+        }
+        fluency -= fminf(10.0f, static_cast<float>(warns60) * 1.2f);
+        fluency = clampf(fluency, 0.0f, 100.0f);
+
+        if (fillersPerMin >= 8.0f || pausesPerMin >= 4.0f) {
+            deliveryTag = "HESITANT";
+        } else if (pureSpeechSteps >= 8 && smoothedExpress_ < 36.0f) {
+            deliveryTag = "MONOTONE";
+        } else if (pureSpeechSteps >= 8 && smoothedExpress_ >= 65.0f && fillersPerMin <= 3.0f) {
+            deliveryTag = "EXPRESSIVE";
+        } else {
+            deliveryTag = "STEADY";
+        }
     }
 
     CoachSnapshot snap{};
-    snap.labelIdx = bestIdx;
-    snap.confidence = conf;
+    snap.labelIdx = displayLabel;
+    snap.confidence = displayConf;
     snap.energyC0 = energy;
     snap.spectralFlux = flux;
-    snap.hesitationRisk = risk;
+    snap.hesitationRisk = smoothedRisk_;
     snap.earlyWarning = earlyWarnEvent;
     snap.newFillerEvent = (uhEvent || umEvent);
-    snap.longPauseActive = (bestIdx == 0 && silenceStreakSec_ >= kPauseAlertSec);
+    snap.longPauseActive = (hasSpoken_ && bestIdx == 0 && silenceStreakSec_ >= kPauseAlertSec);
     snap.silenceStreakSec = silenceStreakSec_;
     snap.windowSeconds = windowSec;
     snap.uhEvents60s = uh60;
@@ -240,7 +270,7 @@ CoachSnapshot SpeechCoach::update(
     snap.awkwardPauses60s = pauses60;
     snap.earlyWarnings60s = warns60;
     snap.fillersPerMin = fillersPerMin;
-    snap.expressivenessScore = expressiveness;
+    snap.expressivenessScore = smoothedExpress_;
     snap.fluencyScore = fluency;
     snap.deliveryTag = deliveryTag;
     return snap;
@@ -267,6 +297,6 @@ void SpeechCoach::printReport(const CoachSnapshot& snap) const {
         static_cast<unsigned>(snap.earlyWarnings60s),
         snap.expressivenessScore
     );
-    Serial.println("Commands: [c] calibrate voice (16s) | [r] reset voice | [s] report | [x] reset stats");
+    Serial.println("Commands: [c] calibrate voice | [r] reset voice | [s] report | [x] reset stats");
     Serial.println("================================================================\n");
 }
