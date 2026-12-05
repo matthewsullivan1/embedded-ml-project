@@ -3,15 +3,19 @@
 #include <cstring>
 
 #include "AudioConfig.h"
+#include "CoachingEngine.h"
 #include "FeatureExtractor.h"
 #include "Microphone.h"
 #include "ModelRunner.h"
 #include "PersonalAdapter.h"
 #include "SpeechCoach.h"
+#include "SpeechMetrics.h"
 #include "WifiDashboard.h"
 
 Microphone microphone;
 FeatureExtractor featureExtractor;
+SpeechMetrics speechMetrics;
+CoachingEngine coachingEngine;
 ModelRunner modelRunner;
 PersonalAdapter personalAdapter;
 SpeechCoach speechCoach;
@@ -34,13 +38,43 @@ volatile bool inferenceBusy = false;
 TaskHandle_t inferenceTaskHandle = nullptr;
 size_t chunksSinceInference = 0;
 
+// Shared lightweight acoustic snapshot written on Core 1 and read on Core 0
+volatile float g_livePaceSps = 0.0f;
+volatile float g_liveLoudness = 0.0f;
+volatile float g_noiseFloor = 0.0f;
+volatile bool g_metricsTalking = false;
+
 static CoachSnapshot g_lastSnap{};
 static bool g_hasSnap = false;
+static const char* g_activeProfile = "user1";
+
+static void switchSpeakerProfile(const char* profileId) {
+    g_activeProfile = profileId;
+    coachingEngine.begin(profileId);
+    personalAdapter.switchProfile(profileId);
+    speechCoach.reset();
+    Serial.printf(
+        "Switched active speaker profile to '%s' (pace baseline: %s, SGD voice: %s)\n",
+        profileId,
+        coachingEngine.hasBaseline() ? "saved" : "not set",
+        personalAdapter.isCalibrated() ? "saved" : "general"
+    );
+}
 
 static void dispatchCommand(char cmd) {
     if (cmd == 'c' || cmd == 'C') {
         personalAdapter.startCalibration();
-        wifiDashboard.updateCalibration(personalAdapter.status());
+        wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
+    } else if (cmd == 'p' || cmd == 'P') {
+        if (coachingEngine.startCalibration(millis())) {
+            Serial.printf("CoachingEngine [%s]: calibrating 60s speaking pace baseline...\n", g_activeProfile);
+        }
+    } else if (cmd == '1') {
+        switchSpeakerProfile("user1");
+    } else if (cmd == '2') {
+        switchSpeakerProfile("user2");
+    } else if (cmd == '3') {
+        switchSpeakerProfile("user3");
     } else if (cmd == 'r' || cmd == 'R') {
         personalAdapter.resetCalibration();
     } else if (cmd == 'x' || cmd == 'X') {
@@ -63,6 +97,8 @@ static void inferenceTask(void* /*param*/) {
     float embedding[ModelRunner::kEmbeddingDim];
 
     uint32_t lastReportMs = millis();
+    uint32_t lastTipUntilMs = 0;
+    const char* activePaceTip = "OK";
     const float stepSec =
         static_cast<float>(kInferenceStepFrames * HOP_SIZE) / static_cast<float>(SAMPLE_RATE);
 
@@ -76,12 +112,18 @@ static void inferenceTask(void* /*param*/) {
             continue;
         }
 
+        const uint32_t nowMs = millis();
+        const float paceSps = g_livePaceSps;
+        const float loudness = g_liveLoudness;
+        const float noiseFloor = g_noiseFloor;
+        const bool isTalking = g_metricsTalking;
+
         uint32_t elapsedMs = 0;
         float rawPreFiller = 0.0f;
         if (modelRunner.predict(inferenceInput, baseProbs, embedding, rawPreFiller, elapsedMs)) {
             if (personalAdapter.isCalibrating()) {
                 personalAdapter.feedCalibrationStep(embedding, baseProbs);
-                wifiDashboard.updateCalibration(personalAdapter.status());
+                wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
             } else {
                 personalAdapter.adapt(baseProbs, embedding, finalProbs);
                 g_lastSnap = speechCoach.update(
@@ -92,10 +134,42 @@ static void inferenceTask(void* /*param*/) {
                     stepSec
                 );
                 g_hasSnap = true;
+
+                // Feed Mariska's per-profile CoachingEngine whenever the user is speaking
+                if (isTalking || finalProbs[0] < 0.45f) {
+                    if (coachingEngine.update(nowMs, paceSps, loudness)) {
+                        Serial.printf(
+                            "CoachingEngine [%s]: saved 60s baseline (%.2f syl/s, loudness %.1f)\n",
+                            g_activeProfile,
+                            coachingEngine.baseline().syllablesPerSecond,
+                            coachingEngine.baseline().loudness
+                        );
+                    }
+                    const char* tip = coachingEngine.evaluatePaceTip(nowMs);
+                    if (strcmp(tip, "OK") != 0) {
+                        activePaceTip = tip;
+                        lastTipUntilMs = nowMs + 3500;
+                    }
+                }
+                if (nowMs > lastTipUntilMs) {
+                    activePaceTip = "OK";
+                }
+
+                PaceTelemetry pace{};
+                pace.profileId = g_activeProfile;
+                pace.livePaceSps = paceSps;
+                pace.baselinePaceSps = coachingEngine.baseline().syllablesPerSecond;
+                pace.hasBaseline = coachingEngine.hasBaseline();
+                pace.calibratingPace = coachingEngine.calibrating();
+                pace.paceCalPct = coachingEngine.calibrationProgressPct(nowMs);
+                pace.paceTip = activePaceTip;
+                pace.noiseFloor = noiseFloor;
+
                 wifiDashboard.updateTelemetry(
                     g_lastSnap,
                     finalProbs,
                     personalAdapter.status(),
+                    pace,
                     elapsedMs,
                     microphone.getOverflowCount(),
                     modelRunner.hasPreFillerHead()
@@ -107,33 +181,43 @@ static void inferenceTask(void* /*param*/) {
                     tag = (g_lastSnap.labelIdx == 2) ? "  <-- FILLER (UH)" : "  <-- FILLER (UM)";
                 } else if (g_lastSnap.earlyWarning) {
                     tag = "  <-- EARLY WARNING (SLOW DOWN)";
+                } else if (strcmp(activePaceTip, "OK") != 0) {
+                    tag = (strcmp(activePaceTip, "TOO FAST") == 0)
+                              ? "  <-- PACE: TOO FAST"
+                              : "  <-- PACE: TOO SLOW";
                 } else if (g_lastSnap.longPauseActive) {
                     tag = "  <-- LONG PAUSE";
                 }
 
                 if (Serial && Serial.availableForWrite() >= 180) {
                     Serial.printf(
-                        "[%2lu ms|%s] %-7s %4.0f%% | risk:%3.0f%% | fluency:%3.0f (%s)%s\n",
+                        "[%2lu ms|%s|%s] %-7s %4.0f%% | pace:%3.1f | risk:%3.0f%% | fluency:%3.0f (%s)%s\n",
                         static_cast<unsigned long>(elapsedMs),
-                        personalAdapter.isCalibrated() ? "SGD  " : "BASE ",
+                        g_activeProfile,
+                        personalAdapter.isCalibrated() ? "SGD " : "BASE",
                         label,
                         g_lastSnap.confidence * 100.0f,
+                        paceSps,
                         g_lastSnap.hesitationRisk * 100.0f,
                         g_lastSnap.fluencyScore,
                         g_lastSnap.deliveryTag,
                         tag
                     );
                     Serial.printf(
-                        "@JSON {\"type\":\"step\",\"ms\":%lu,\"adapted\":%s,\"label\":\"%s\","
-                        "\"probs\":[%.3f,%.3f,%.3f,%.3f],\"risk\":%.3f,\"early_warn\":%s,"
+                        "@JSON {\"type\":\"step\",\"ms\":%lu,\"profile\":\"%s\",\"adapted\":%s,"
+                        "\"label\":\"%s\",\"probs\":[%.3f,%.3f,%.3f,%.3f],\"risk\":%.3f,"
+                        "\"pace\":%.2f,\"pace_tip\":\"%s\",\"early_warn\":%s,"
                         "\"filler_event\":%s,\"long_pause\":%s,\"fluency\":%.1f,"
                         "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
                         "\"warns\":%u,\"style\":\"%s\"}\n",
                         static_cast<unsigned long>(elapsedMs),
+                        g_activeProfile,
                         personalAdapter.isCalibrated() ? "true" : "false",
                         label,
                         finalProbs[0], finalProbs[1], finalProbs[2], finalProbs[3],
                         g_lastSnap.hesitationRisk,
+                        paceSps,
+                        activePaceTip,
                         g_lastSnap.earlyWarning ? "true" : "false",
                         g_lastSnap.newFillerEvent ? "true" : "false",
                         g_lastSnap.longPauseActive ? "true" : "false",
@@ -148,13 +232,12 @@ static void inferenceTask(void* /*param*/) {
                     );
                 }
 
-                const uint32_t now = millis();
-                if (now - lastReportMs >= 15000) {
+                if (nowMs - lastReportMs >= 15000) {
                     if (Serial && Serial.availableForWrite() >= 120) {
                         speechCoach.printReport(g_lastSnap);
                         microphone.printOverflowStats();
                     }
-                    lastReportMs = now;
+                    lastReportMs = nowMs;
                 }
             }
         }
@@ -166,11 +249,12 @@ static void inferenceTask(void* /*param*/) {
 void setup() {
     Serial.begin(115200);
     delay(1500);
-    Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + 1-Min Coach) ===");
+    Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + Pace Profiles) ===");
 
     featureExtractor.begin();
+    speechMetrics.begin(millis());
 
-    // Initialize model, voice adapter, and Wi-Fi BEFORE microphone so DMA never overflows
+    // Initialize model, profiles, and Wi-Fi BEFORE microphone so DMA never overflows
     if (!modelRunner.begin()) {
         Serial.println("Model initialization failed");
         while (true) {
@@ -178,7 +262,8 @@ void setup() {
         }
     }
 
-    personalAdapter.begin();
+    coachingEngine.begin(g_activeProfile);
+    personalAdapter.begin(g_activeProfile);
     speechCoach.reset();
     wifiDashboard.begin(dispatchCommand);
 
@@ -210,7 +295,7 @@ void setup() {
     }
 
     if (Serial && Serial.availableForWrite() >= 96) {
-        Serial.println("Listening live! Commands: [c] adapt to your voice | [r] reset | [s] report | [x] clear stats");
+        Serial.println("Listening live! Commands: [1/2/3] profile | [c] SGD voice | [p] 60s pace baseline | [r] reset | [s] report");
     }
 }
 
@@ -228,6 +313,12 @@ void loop() {
         lastOverflowCount = overflowCount;
         return;
     }
+
+    speechMetrics.update(samples, count, millis());
+    g_livePaceSps = speechMetrics.smoothedPace();
+    g_liveLoudness = speechMetrics.currentLevel();
+    g_noiseFloor = speechMetrics.noiseFloor();
+    g_metricsTalking = speechMetrics.talking();
 
     featureExtractor.process(samples, count);
 

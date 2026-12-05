@@ -39,7 +39,9 @@ public:
     static constexpr float kSgdLearningRate = 0.35f;
     static constexpr float kSgdL2Decay = 0.15f;
 
-    bool begin();
+    bool begin(const char* profileId = "user1");
+    bool switchProfile(const char* profileId);
+    const char* profileId() const { return profileId_; }
 
     bool isCalibrated() const { return calibrated_; }
     bool isCalibrating() const { return calibrating_; }
@@ -90,6 +92,10 @@ private:
     uint32_t lastTrainMs_ = 0;
     float lastLossBefore_ = 0.0f;
     float lastLossAfter_ = 0.0f;
+    char profileId_[16] = "user1";
+    char nvsKey_[16] = "sgd_user1";
+
+    void buildNvsKey(const char* profileId);
 
     static void l2Normalize(const float in[kEmbDim], float out[kEmbDim]);
     static void computeSoftmax(const float logits[kNumClasses], float probs[kNumClasses]);

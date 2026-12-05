@@ -22,6 +22,8 @@ public:
         silenceStartMs_ = nowMs;
         lastHesitationMs_ = 0;
         peakCount_ = 0;
+        lastWindowPeaks_ = 0;
+        currentLevel_ = 0.0f;
         peakWindowStartMs_ = nowMs;
         lastPeakMs_ = 0;
     }
@@ -34,6 +36,7 @@ public:
             level += std::fabs(static_cast<float>(samples[i]));
         }
         level /= static_cast<float>(count);
+        currentLevel_ = level;
         if (!calibrationComplete_) {
             if (calibrationSamples_ == 0 && nowMs - calibrationStartMs_ > BOOT_CALIBRATION_MS) {
                 calibrationStartMs_ = nowMs;
@@ -48,6 +51,7 @@ public:
         }
 
         if (nowMs - peakWindowStartMs_ >= PEAK_WINDOW_MS) {
+            lastWindowPeaks_ = peakCount_;
             peakCount_ = 0;
             peakWindowStartMs_ = nowMs;
         }
@@ -79,10 +83,16 @@ public:
     bool calibrating() const { return !calibrationComplete_; }
     bool talking() const { return talking_; }
     float noiseFloor() const { return noiseFloor_; }
+    float currentLevel() const { return currentLevel_; }
     uint32_t lastHesitationMs() const { return lastHesitationMs_; }
     uint16_t loudnessPeaks() const { return peakCount_; }
     float syllablesPerSecond() const {
         return static_cast<float>(peakCount_) / (PEAK_WINDOW_MS / 1000.0f);
+    }
+    // Non-flickering speaking pace combining current and previous completed 1s window
+    float smoothedPace() const {
+        const uint16_t best = (peakCount_ > lastWindowPeaks_) ? peakCount_ : lastWindowPeaks_;
+        return static_cast<float>(best) / (PEAK_WINDOW_MS / 1000.0f);
     }
 
 private:
@@ -92,9 +102,11 @@ private:
     uint32_t lastPeakMs_ = 0;
     float calibrationSum_ = 0.0f;
     float noiseFloor_ = 0.0f;
+    float currentLevel_ = 0.0f;
     size_t calibrationSamples_ = 0;
     bool calibrationComplete_ = false;
     uint32_t lastHesitationMs_ = 0;
     uint16_t peakCount_ = 0;
+    uint16_t lastWindowPeaks_ = 0;
     bool talking_ = false;
 };

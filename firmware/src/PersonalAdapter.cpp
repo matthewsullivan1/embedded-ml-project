@@ -3,12 +3,12 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <new>
 
 namespace {
 constexpr const char* kNvsNamespace = "voice_adapt";
-constexpr const char* kNvsKeyWeights = "sgd_v2";
 constexpr const char* kCalPrompts[PersonalAdapter::kNumClasses] = {
     "Stay QUIET until 8/8 fills...",
     "Talk NORMALLY (no fillers) until 8/8 fills...",
@@ -57,12 +57,32 @@ void PersonalAdapter::freeCalibrationBuffer() {
     calSampleCount_ = 0;
 }
 
-bool PersonalAdapter::begin() {
+void PersonalAdapter::buildNvsKey(const char* profileId) {
+    const char* safe = (profileId && profileId[0]) ? profileId : "user1";
+    strncpy(profileId_, safe, sizeof(profileId_) - 1);
+    profileId_[sizeof(profileId_) - 1] = '\0';
+    // Keep NVS key <= 15 chars (ESP32 Preferences limit)
+    snprintf(nvsKey_, sizeof(nvsKey_), "sgd_%.10s", profileId_);
+}
+
+bool PersonalAdapter::begin(const char* profileId) {
+    return switchProfile(profileId);
+}
+
+bool PersonalAdapter::switchProfile(const char* profileId) {
+    calibrating_ = false;
+    freeCalibrationBuffer();
+    memset(&weights_, 0, sizeof(weights_));
+    lastTrainMs_ = 0;
+    lastLossBefore_ = 0.0f;
+    lastLossAfter_ = 0.0f;
+
+    buildNvsKey(profileId);
     calibrated_ = loadFromFlash();
     if (calibrated_) {
-        Serial.println("PersonalAdapter: loaded on-device SGD voice weights (260 floats) from NVS flash.");
+        Serial.printf("PersonalAdapter [%s]: loaded saved SGD weights from NVS flash.\n", profileId_);
     } else {
-        Serial.println("PersonalAdapter: using general model (send 'c' to run on-device SGD adaptation).");
+        Serial.printf("PersonalAdapter [%s]: using general model (tap Adapt Voice to train).\n", profileId_);
     }
     return true;
 }
@@ -73,10 +93,10 @@ bool PersonalAdapter::loadFromFlash() {
         return false;
     }
     const size_t expectedBytes = sizeof(weights_);
-    const size_t stored = prefs.getBytesLength(kNvsKeyWeights);
+    const size_t stored = prefs.getBytesLength(nvsKey_);
     bool ok = false;
     if (stored == expectedBytes) {
-        ok = (prefs.getBytes(kNvsKeyWeights, &weights_, expectedBytes) == expectedBytes);
+        ok = (prefs.getBytes(nvsKey_, &weights_, expectedBytes) == expectedBytes);
     }
     prefs.end();
     return ok;
@@ -88,7 +108,7 @@ void PersonalAdapter::saveToFlash() {
         Serial.println("PersonalAdapter: failed to open NVS flash for writing.");
         return;
     }
-    prefs.putBytes(kNvsKeyWeights, &weights_, sizeof(weights_));
+    prefs.putBytes(nvsKey_, &weights_, sizeof(weights_));
     prefs.end();
 }
 
@@ -103,10 +123,10 @@ void PersonalAdapter::resetCalibration() {
 
     Preferences prefs;
     if (prefs.begin(kNvsNamespace, false)) {
-        prefs.remove(kNvsKeyWeights);
+        prefs.remove(nvsKey_);
         prefs.end();
     }
-    Serial.println("PersonalAdapter: cleared personal SGD weights (reverted to general model).");
+    Serial.printf("PersonalAdapter [%s]: cleared personal SGD weights.\n", profileId_);
 }
 
 void PersonalAdapter::startCalibration() {
