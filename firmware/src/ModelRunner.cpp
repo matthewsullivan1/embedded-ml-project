@@ -15,7 +15,8 @@ alignas(16) uint8_t g_tensorArena[ModelRunner::kTensorArenaSize];
 tflite::MicroMutableOpResolver<8> g_opResolver;
 tflite::MicroInterpreter* g_interpreter = nullptr;
 TfLiteTensor* g_inputTensor = nullptr;
-TfLiteTensor* g_outputTensor = nullptr;
+TfLiteTensor* g_probsTensor = nullptr;
+TfLiteTensor* g_embeddingTensor = nullptr;
 }  // namespace
 
 bool ModelRunner::begin() {
@@ -29,7 +30,6 @@ bool ModelRunner::begin() {
         return false;
     }
 
-    // Register the exact 8 ops inside model_data.h
     if (g_opResolver.AddQuantize() != kTfLiteOk ||
         g_opResolver.AddConv2D() != kTfLiteOk ||
         g_opResolver.AddDepthwiseConv2D() != kTfLiteOk ||
@@ -56,7 +56,6 @@ bool ModelRunner::begin() {
     }
 
     g_inputTensor = g_interpreter->input(0);
-    g_outputTensor = g_interpreter->output(0);
     arenaUsed_ = g_interpreter->arena_used_bytes();
 
     const size_t expectedInputBytes =
@@ -71,19 +70,32 @@ bool ModelRunner::begin() {
         return false;
     }
 
-    if (g_outputTensor->type != kTfLiteFloat32 ||
-        g_outputTensor->bytes != kNumClasses * sizeof(float)) {
+    // Match dual outputs by byte size so ordering inside the flatbuffer does not matter
+    g_probsTensor = nullptr;
+    g_embeddingTensor = nullptr;
+    const size_t numOutputs = g_interpreter->outputs_size();
+    for (size_t i = 0; i < numOutputs; i++) {
+        TfLiteTensor* t = g_interpreter->output(i);
+        if (t->type == kTfLiteFloat32 && t->bytes == kNumClasses * sizeof(float)) {
+            g_probsTensor = t;
+        } else if (t->type == kTfLiteFloat32 && t->bytes == kEmbeddingDim * sizeof(float)) {
+            g_embeddingTensor = t;
+        }
+    }
+
+    if (!g_probsTensor || !g_embeddingTensor) {
         Serial.printf(
-            "Unexpected output tensor (type=%d, bytes=%zu)\n",
-            static_cast<int>(g_outputTensor->type),
-            g_outputTensor->bytes
+            "Missing expected dual outputs (found %zu outputs, probs=%s, emb=%s)\n",
+            numOutputs,
+            g_probsTensor ? "ok" : "missing",
+            g_embeddingTensor ? "ok" : "missing"
         );
         return false;
     }
 
     initialized_ = true;
     Serial.printf(
-        "Model ready | size: %zu bytes | arena used: %zu / %zu bytes\n",
+        "Model ready | size: %zu bytes | arena used: %zu / %zu bytes | outputs: probs(4) + emb(64)\n",
         g_model_data_len,
         arenaUsed_,
         kTensorArenaSize
@@ -94,9 +106,10 @@ bool ModelRunner::begin() {
 bool ModelRunner::predict(
     const float features[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
     float outProbs[kNumClasses],
+    float outEmbedding[kEmbeddingDim],
     uint32_t& elapsedMs
 ) {
-    if (!initialized_ || !g_interpreter || !g_inputTensor || !g_outputTensor) {
+    if (!initialized_ || !g_interpreter || !g_inputTensor || !g_probsTensor || !g_embeddingTensor) {
         return false;
     }
 
@@ -113,7 +126,8 @@ bool ModelRunner::predict(
         return false;
     }
 
-    memcpy(outProbs, g_outputTensor->data.f, kNumClasses * sizeof(float));
+    memcpy(outProbs, g_probsTensor->data.f, kNumClasses * sizeof(float));
+    memcpy(outEmbedding, g_embeddingTensor->data.f, kEmbeddingDim * sizeof(float));
     return true;
 }
 

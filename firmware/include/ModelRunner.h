@@ -8,6 +8,7 @@
 class ModelRunner {
 public:
     static constexpr size_t kNumClasses = 4;
+    static constexpr size_t kEmbeddingDim = 64;
     static constexpr size_t kTensorArenaSize = 96 * 1024;
     static constexpr const char* kClassNames[kNumClasses] = {
         "silence", "speech", "uh", "um"
@@ -18,6 +19,7 @@ public:
     bool predict(
         const float features[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
         float outProbs[kNumClasses],
+        float outEmbedding[kEmbeddingDim],
         uint32_t& elapsedMs
     );
 

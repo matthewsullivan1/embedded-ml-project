@@ -5,10 +5,14 @@
 #include "AudioConfig.h"
 #include "Microphone.h"
 #include "ModelRunner.h"
+#include "PersonalAdapter.h"
+#include "SpeechCoach.h"
 #include "utils.h"
 
 Microphone microphone;
 ModelRunner modelRunner;
+PersonalAdapter personalAdapter;
+SpeechCoach speechCoach;
 
 // Constants defined in AudioConfig.h under namespace AudioConfig
 using AudioConfig::SAMPLE_RATE;
@@ -49,8 +53,6 @@ constexpr size_t kReadChunkSize = HOP_SIZE;
 
 // Run inference every 12 MFCC frames (~240 ms) on Core 0 so Core 1 never drops audio DMA
 constexpr size_t kInferenceStepFrames = 12;
-constexpr float kFillerThreshold = 0.65f;
-constexpr float kPauseAlertSeconds = 2.0f;
 
 float inferenceInput[FEATURE_FRAME_COUNT][MFCC_COUNT];
 volatile bool inferenceBusy = false;
@@ -76,63 +78,104 @@ static void copyChronologicalFeatures(
     }
 }
 
+static void handleSerialCommands(const CoachSnapshot& lastSnap, bool hasSnap) {
+    while (Serial.available() > 0) {
+        const char cmd = static_cast<char>(Serial.read());
+        if (cmd == 'c' || cmd == 'C') {
+            personalAdapter.startCalibration();
+        } else if (cmd == 'r' || cmd == 'R') {
+            personalAdapter.resetCalibration();
+        } else if (cmd == 'x' || cmd == 'X') {
+            speechCoach.reset();
+            Serial.println("SpeechCoach: cleared 1-minute speaking stats.");
+        } else if ((cmd == 's' || cmd == 'S') && hasSnap) {
+            speechCoach.printReport(lastSnap);
+        }
+    }
+}
+
 static void inferenceTask(void* /*param*/) {
-    float probs[ModelRunner::kNumClasses];
-    float silenceStreakSec = 0.0f;
-    uint32_t lastStatsPrint = 0;
+    float baseProbs[ModelRunner::kNumClasses];
+    float finalProbs[ModelRunner::kNumClasses];
+    float embedding[ModelRunner::kEmbeddingDim];
+    CoachSnapshot lastSnap{};
+    bool hasSnap = false;
+
+    uint32_t lastReportMs = millis();
     const float stepSec =
         static_cast<float>(kInferenceStepFrames * HOP_SIZE) / static_cast<float>(SAMPLE_RATE);
 
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
+        handleSerialCommands(lastSnap, hasSnap);
+
         uint32_t elapsedMs = 0;
-        if (modelRunner.predict(inferenceInput, probs, elapsedMs)) {
-            size_t bestIdx = 0;
-            for (size_t i = 1; i < ModelRunner::kNumClasses; i++) {
-                if (probs[i] > probs[bestIdx]) {
-                    bestIdx = i;
+        if (modelRunner.predict(inferenceInput, baseProbs, embedding, elapsedMs)) {
+            if (personalAdapter.isCalibrating()) {
+                personalAdapter.feedCalibrationStep(embedding);
+            } else {
+                personalAdapter.adapt(baseProbs, embedding, finalProbs);
+                lastSnap = speechCoach.update(inferenceInput, finalProbs, stepSec);
+                hasSnap = true;
+
+                const char* label = ModelRunner::kClassNames[lastSnap.labelIdx];
+                const char* tag = "";
+                if (lastSnap.newFillerEvent) {
+                    tag = (lastSnap.labelIdx == 2) ? "  <-- FILLER (UH)" : "  <-- FILLER (UM)";
+                } else if (lastSnap.earlyWarning) {
+                    tag = "  <-- EARLY WARNING (SLOW DOWN)";
+                } else if (lastSnap.longPauseActive) {
+                    tag = "  <-- LONG PAUSE";
+                }
+
+                if (Serial && Serial.availableForWrite() >= 180) {
+                    Serial.printf(
+                        "[%2lu ms|%s] %-7s %4.0f%% | risk:%3.0f%% | fluency:%3.0f (%s)%s\n",
+                        static_cast<unsigned long>(elapsedMs),
+                        personalAdapter.isCalibrated() ? "ADAPT" : "BASE ",
+                        label,
+                        lastSnap.confidence * 100.0f,
+                        lastSnap.hesitationRisk * 100.0f,
+                        lastSnap.fluencyScore,
+                        lastSnap.deliveryTag,
+                        tag
+                    );
+                    // Structured telemetry line for the live laptop dashboard
+                    Serial.printf(
+                        "@JSON {\"type\":\"step\",\"ms\":%lu,\"adapted\":%s,\"label\":\"%s\","
+                        "\"probs\":[%.3f,%.3f,%.3f,%.3f],\"risk\":%.3f,\"early_warn\":%s,"
+                        "\"filler_event\":%s,\"long_pause\":%s,\"fluency\":%.1f,"
+                        "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
+                        "\"warns\":%u,\"style\":\"%s\"}\n",
+                        static_cast<unsigned long>(elapsedMs),
+                        personalAdapter.isCalibrated() ? "true" : "false",
+                        label,
+                        finalProbs[0], finalProbs[1], finalProbs[2], finalProbs[3],
+                        lastSnap.hesitationRisk,
+                        lastSnap.earlyWarning ? "true" : "false",
+                        lastSnap.newFillerEvent ? "true" : "false",
+                        lastSnap.longPauseActive ? "true" : "false",
+                        lastSnap.fluencyScore,
+                        lastSnap.expressivenessScore,
+                        lastSnap.fillersPerMin,
+                        static_cast<unsigned>(lastSnap.uhEvents60s),
+                        static_cast<unsigned>(lastSnap.umEvents60s),
+                        static_cast<unsigned>(lastSnap.awkwardPauses60s),
+                        static_cast<unsigned>(lastSnap.earlyWarnings60s),
+                        lastSnap.deliveryTag
+                    );
+                }
+
+                const uint32_t now = millis();
+                if (now - lastReportMs >= 15000) {
+                    if (Serial && Serial.availableForWrite() >= 120) {
+                        speechCoach.printReport(lastSnap);
+                        microphone.printOverflowStats();
+                    }
+                    lastReportMs = now;
                 }
             }
-
-            const char* label = ModelRunner::kClassNames[bestIdx];
-            const float conf = probs[bestIdx];
-
-            if (bestIdx == 0 && conf >= kFillerThreshold) {
-                silenceStreakSec =
-                    (silenceStreakSec == 0.0f) ? 1.0f : (silenceStreakSec + stepSec);
-            } else {
-                silenceStreakSec = 0.0f;
-            }
-
-            const char* tag = "";
-            if ((bestIdx == 2 || bestIdx == 3) && conf >= kFillerThreshold) {
-                tag = (bestIdx == 2) ? "  <-- FILLER (UH)" : "  <-- FILLER (UM)";
-            } else if (bestIdx == 0 && silenceStreakSec >= kPauseAlertSeconds) {
-                tag = "  <-- LONG PAUSE";
-            }
-
-            if (Serial && Serial.availableForWrite() >= 96) {
-                Serial.printf(
-                    "[%3lu ms] %-7s %5.1f%% | sil:%3.0f%% spe:%3.0f%% uh:%3.0f%% um:%3.0f%%%s\n",
-                    static_cast<unsigned long>(elapsedMs),
-                    label,
-                    conf * 100.0f,
-                    probs[0] * 100.0f,
-                    probs[1] * 100.0f,
-                    probs[2] * 100.0f,
-                    probs[3] * 100.0f,
-                    tag
-                );
-            }
-        }
-
-        uint32_t now = millis();
-        if (now - lastStatsPrint >= 10000) {
-            if (Serial && Serial.availableForWrite() >= 96) {
-                microphone.printOverflowStats();
-            }
-            lastStatsPrint = now;
         }
 
         inferenceBusy = false;
@@ -148,15 +191,18 @@ void setup() {
 
     Serial.begin(115200);
     delay(1500);
-    Serial.println("\n=== Filler Word Detector (ESP32-S3 + TFLite Micro) ===");
+    Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + 1-Min Coach) ===");
 
-    // Initialize model BEFORE microphone so AllocateTensors does not trigger DMA overflow
+    // Initialize model & personal voice profile BEFORE microphone so DMA never overflows
     if (!modelRunner.begin()) {
         Serial.println("Model initialization failed");
         while (true) {
             delay(1000);
         }
     }
+
+    personalAdapter.begin();
+    speechCoach.reset();
 
     xTaskCreatePinnedToCore(
         inferenceTask,
@@ -185,9 +231,8 @@ void setup() {
         }
     }
 
-    // Print startup message BEFORE starting audio reads? Keep non-blocking here.
-    if (Serial && Serial.availableForWrite() >= 64) {
-        Serial.println("Listening live... speak normally, pause, or say 'uh' / 'um'.");
+    if (Serial && Serial.availableForWrite() >= 96) {
+        Serial.println("Listening live! Commands: [c] adapt to your voice | [r] reset | [s] report | [x] clear stats");
     }
 }
 
