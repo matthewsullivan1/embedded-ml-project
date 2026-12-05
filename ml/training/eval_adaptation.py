@@ -118,9 +118,9 @@ def evaluate_few_shot_adaptation(
     shots_per_class: int = 5,
     alpha: float = 0.35,
     temperature: float = 8.0,
-    sgd_lr: float = 0.8,
+    sgd_lr: float = 0.35,
     sgd_epochs: int = 80,
-    sgd_l2: float = 0.05,
+    sgd_l2: float = 0.15,
 ) -> dict:
     """Benchmark 0-shot general model vs K-shot prototypes vs K-shot on-device SGD backprop."""
     classes = model_config["classes"]
@@ -265,12 +265,12 @@ def main():
     parser.add_argument("--model", type=Path, default=ML_DIR / "artifacts" / "model.tflite")
     parser.add_argument("--csv", type=Path, default=ML_DIR / "datasets" / "raw" / "podcastfillers" / "PodcastFillers.csv")
     parser.add_argument("--clip-dir", type=Path, default=ML_DIR / "datasets" / "raw" / "podcastfillers" / "PodcastFillers" / "audio" / "clip_wav")
-    parser.add_argument("--shots", type=int, default=5)
+    parser.add_argument("--shots", type=int, default=8)
     parser.add_argument("--alpha", type=float, default=0.35)
     parser.add_argument("--temperature", type=float, default=8.0)
-    parser.add_argument("--sgd-lr", type=float, default=0.8)
+    parser.add_argument("--sgd-lr", type=float, default=0.35)
     parser.add_argument("--sgd-epochs", type=int, default=80)
-    parser.add_argument("--sgd-l2", type=float, default=0.05)
+    parser.add_argument("--sgd-l2", type=float, default=0.15)
     args = parser.parse_args()
 
     audio_config = load_config(ML_DIR / "configs" / "audio.json")
