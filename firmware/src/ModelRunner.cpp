@@ -12,10 +12,11 @@
 
 namespace {
 alignas(16) uint8_t g_tensorArena[ModelRunner::kTensorArenaSize];
-tflite::MicroMutableOpResolver<8> g_opResolver;
+tflite::MicroMutableOpResolver<9> g_opResolver;
 tflite::MicroInterpreter* g_interpreter = nullptr;
 TfLiteTensor* g_inputTensor = nullptr;
 TfLiteTensor* g_probsTensor = nullptr;
+TfLiteTensor* g_preFillerTensor = nullptr;
 TfLiteTensor* g_embeddingTensor = nullptr;
 }  // namespace
 
@@ -37,6 +38,7 @@ bool ModelRunner::begin() {
         g_opResolver.AddMean() != kTfLiteOk ||
         g_opResolver.AddFullyConnected() != kTfLiteOk ||
         g_opResolver.AddSoftmax() != kTfLiteOk ||
+        g_opResolver.AddLogistic() != kTfLiteOk ||
         g_opResolver.AddDequantize() != kTfLiteOk) {
         Serial.println("Failed to register TFLite Micro operators");
         return false;
@@ -70,14 +72,17 @@ bool ModelRunner::begin() {
         return false;
     }
 
-    // Match dual outputs by byte size so ordering inside the flatbuffer does not matter
+    // Match outputs by byte size so flatbuffer ordering does not matter
     g_probsTensor = nullptr;
+    g_preFillerTensor = nullptr;
     g_embeddingTensor = nullptr;
     const size_t numOutputs = g_interpreter->outputs_size();
     for (size_t i = 0; i < numOutputs; i++) {
         TfLiteTensor* t = g_interpreter->output(i);
         if (t->type == kTfLiteFloat32 && t->bytes == kNumClasses * sizeof(float)) {
             g_probsTensor = t;
+        } else if (t->type == kTfLiteFloat32 && t->bytes == sizeof(float)) {
+            g_preFillerTensor = t;
         } else if (t->type == kTfLiteFloat32 && t->bytes == kEmbeddingDim * sizeof(float)) {
             g_embeddingTensor = t;
         }
@@ -85,7 +90,7 @@ bool ModelRunner::begin() {
 
     if (!g_probsTensor || !g_embeddingTensor) {
         Serial.printf(
-            "Missing expected dual outputs (found %zu outputs, probs=%s, emb=%s)\n",
+            "Missing expected outputs (found %zu outputs, probs=%s, emb=%s)\n",
             numOutputs,
             g_probsTensor ? "ok" : "missing",
             g_embeddingTensor ? "ok" : "missing"
@@ -93,12 +98,14 @@ bool ModelRunner::begin() {
         return false;
     }
 
+    hasPreFillerHead_ = (g_preFillerTensor != nullptr);
     initialized_ = true;
     Serial.printf(
-        "Model ready | size: %zu bytes | arena used: %zu / %zu bytes | outputs: probs(4) + emb(64)\n",
+        "Model ready | size: %zu bytes | arena used: %zu / %zu bytes | outputs: probs(4) + %semb(64)\n",
         g_model_data_len,
         arenaUsed_,
-        kTensorArenaSize
+        kTensorArenaSize,
+        hasPreFillerHead_ ? "pre_filler(1) + " : ""
     );
     return true;
 }
@@ -107,6 +114,7 @@ bool ModelRunner::predict(
     const float features[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
     float outProbs[kNumClasses],
     float outEmbedding[kEmbeddingDim],
+    float& outPreFillerRisk,
     uint32_t& elapsedMs
 ) {
     if (!initialized_ || !g_interpreter || !g_inputTensor || !g_probsTensor || !g_embeddingTensor) {
@@ -128,6 +136,7 @@ bool ModelRunner::predict(
 
     memcpy(outProbs, g_probsTensor->data.f, kNumClasses * sizeof(float));
     memcpy(outEmbedding, g_embeddingTensor->data.f, kEmbeddingDim * sizeof(float));
+    outPreFillerRisk = g_preFillerTensor ? g_preFillerTensor->data.f[0] : 0.0f;
     return true;
 }
 

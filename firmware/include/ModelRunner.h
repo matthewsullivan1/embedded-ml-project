@@ -20,12 +20,15 @@ public:
         const float features[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
         float outProbs[kNumClasses],
         float outEmbedding[kEmbeddingDim],
+        float& outPreFillerRisk,
         uint32_t& elapsedMs
     );
 
+    bool hasPreFillerHead() const { return hasPreFillerHead_; }
     size_t arenaUsedBytes() const;
 
 private:
     bool initialized_ = false;
+    bool hasPreFillerHead_ = false;
     size_t arenaUsed_ = 0;
 };

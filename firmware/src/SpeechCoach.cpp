@@ -53,6 +53,8 @@ void SpeechCoach::extractAcoustics(
 CoachSnapshot SpeechCoach::update(
     const float features[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
     const float probs[ModelRunner::kNumClasses],
+    float preFillerProb,
+    bool hasPreFillerHead,
     float stepSec
 ) {
     float energy = 0.0f;
@@ -124,34 +126,40 @@ CoachSnapshot SpeechCoach::update(
         (steadySpeechCount >= 5) ? (speechFluxSum / static_cast<float>(steadySpeechCount)) : 22.0f;
 
     // 4. Smoothed Pre-filler Early Hesitation Risk (0.0 .. 1.0)
+    //    Uses the trained multi-task neural-network pre_filler head directly when present,
+    //    falling back to acoustic cues only if an older 2-output model is loaded.
     const float fillerSlope = fmaxf(0.0f, combinedFiller - prevFillerSoftProb_);
     prevFillerSoftProb_ = combinedFiller;
 
     float instantRisk = 0.0f;
     if (!isFullFiller && isVoiced) {
-        const float softSignal = clampf((combinedFiller - 0.10f) / 0.45f, 0.0f, 1.0f);
-        const float slopeSignal = clampf(fillerSlope / 0.22f, 0.0f, 1.0f);
-        const float fluxRatio = flux / fmaxf(baselineFlux, 1.0f);
-        const float stretchSignal = clampf((0.78f - fluxRatio) / 0.45f, 0.0f, 1.0f);
+        if (hasPreFillerHead) {
+            instantRisk = clampf(preFillerProb, 0.0f, 1.0f);
+        } else {
+            const float softSignal = clampf((combinedFiller - 0.10f) / 0.45f, 0.0f, 1.0f);
+            const float slopeSignal = clampf(fillerSlope / 0.22f, 0.0f, 1.0f);
+            const float fluxRatio = flux / fmaxf(baselineFlux, 1.0f);
+            const float stretchSignal = clampf((0.78f - fluxRatio) / 0.45f, 0.0f, 1.0f);
 
-        bool recentMicroPause = false;
-        const size_t lookback = (count_ < 4) ? count_ : 4;
-        for (size_t k = 1; k <= lookback; k++) {
-            const size_t idx = (writeIdx_ + kWindowSteps - k) % kWindowSteps;
-            if (history_[idx].label == 0) {
-                recentMicroPause = true;
-                break;
+            bool recentMicroPause = false;
+            const size_t lookback = (count_ < 4) ? count_ : 4;
+            for (size_t k = 1; k <= lookback; k++) {
+                const size_t idx = (writeIdx_ + kWindowSteps - k) % kWindowSteps;
+                if (history_[idx].label == 0) {
+                    recentMicroPause = true;
+                    break;
+                }
             }
+            const float microPauseBoost = recentMicroPause ? 0.18f : 0.0f;
+            instantRisk = clampf(
+                0.45f * softSignal + 0.22f * slopeSignal + 0.25f * stretchSignal + microPauseBoost,
+                0.0f,
+                1.0f
+            );
         }
-        const float microPauseBoost = recentMicroPause ? 0.18f : 0.0f;
-        instantRisk = clampf(
-            0.45f * softSignal + 0.22f * slopeSignal + 0.25f * stretchSignal + microPauseBoost,
-            0.0f,
-            1.0f
-        );
     }
 
-    // Smooth with EMA so the hesitation meter glides instead of flashing 0 -> 90 -> 0
+    // Smooth with EMA so the hesitation meter glides instead of jumping frame-to-frame
     smoothedRisk_ = 0.55f * smoothedRisk_ + 0.45f * instantRisk;
 
     if (earlyWarnCooldownSteps_ > 0) {
@@ -259,6 +267,7 @@ CoachSnapshot SpeechCoach::update(
     snap.confidence = displayConf;
     snap.energyC0 = energy;
     snap.spectralFlux = flux;
+    snap.rawPreFillerProb = clampf(preFillerProb, 0.0f, 1.0f);
     snap.hesitationRisk = smoothedRisk_;
     snap.earlyWarning = earlyWarnEvent;
     snap.newFillerEvent = (uhEvent || umEvent);

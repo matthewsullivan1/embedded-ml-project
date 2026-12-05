@@ -7,12 +7,14 @@
 #include "ModelRunner.h"
 #include "PersonalAdapter.h"
 #include "SpeechCoach.h"
+#include "WifiDashboard.h"
 #include "utils.h"
 
 Microphone microphone;
 ModelRunner modelRunner;
 PersonalAdapter personalAdapter;
 SpeechCoach speechCoach;
+WifiDashboard wifiDashboard;
 
 // Constants defined in AudioConfig.h under namespace AudioConfig
 using AudioConfig::SAMPLE_RATE;
@@ -78,19 +80,26 @@ static void copyChronologicalFeatures(
     }
 }
 
-static void handleSerialCommands(const CoachSnapshot& lastSnap, bool hasSnap) {
+static CoachSnapshot g_lastSnap{};
+static bool g_hasSnap = false;
+
+static void dispatchCommand(char cmd) {
+    if (cmd == 'c' || cmd == 'C') {
+        personalAdapter.startCalibration();
+        wifiDashboard.updateCalibration(personalAdapter.status());
+    } else if (cmd == 'r' || cmd == 'R') {
+        personalAdapter.resetCalibration();
+    } else if (cmd == 'x' || cmd == 'X') {
+        speechCoach.reset();
+        Serial.println("SpeechCoach: cleared 1-minute speaking stats.");
+    } else if ((cmd == 's' || cmd == 'S') && g_hasSnap) {
+        speechCoach.printReport(g_lastSnap);
+    }
+}
+
+static void handleSerialCommands() {
     while (Serial.available() > 0) {
-        const char cmd = static_cast<char>(Serial.read());
-        if (cmd == 'c' || cmd == 'C') {
-            personalAdapter.startCalibration();
-        } else if (cmd == 'r' || cmd == 'R') {
-            personalAdapter.resetCalibration();
-        } else if (cmd == 'x' || cmd == 'X') {
-            speechCoach.reset();
-            Serial.println("SpeechCoach: cleared 1-minute speaking stats.");
-        } else if ((cmd == 's' || cmd == 'S') && hasSnap) {
-            speechCoach.printReport(lastSnap);
-        }
+        dispatchCommand(static_cast<char>(Serial.read()));
     }
 }
 
@@ -98,34 +107,53 @@ static void inferenceTask(void* /*param*/) {
     float baseProbs[ModelRunner::kNumClasses];
     float finalProbs[ModelRunner::kNumClasses];
     float embedding[ModelRunner::kEmbeddingDim];
-    CoachSnapshot lastSnap{};
-    bool hasSnap = false;
 
     uint32_t lastReportMs = millis();
     const float stepSec =
         static_cast<float>(kInferenceStepFrames * HOP_SIZE) / static_cast<float>(SAMPLE_RATE);
 
     while (true) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        // Wake up when new audio window is ready OR every 15 ms to serve Wi-Fi/Serial smoothly
+        const uint32_t notified = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(15));
+        handleSerialCommands();
+        wifiDashboard.handleClient();
 
-        handleSerialCommands(lastSnap, hasSnap);
+        if (notified == 0) {
+            continue;
+        }
 
         uint32_t elapsedMs = 0;
-        if (modelRunner.predict(inferenceInput, baseProbs, embedding, elapsedMs)) {
+        float rawPreFiller = 0.0f;
+        if (modelRunner.predict(inferenceInput, baseProbs, embedding, rawPreFiller, elapsedMs)) {
             if (personalAdapter.isCalibrating()) {
                 personalAdapter.feedCalibrationStep(embedding, baseProbs);
+                wifiDashboard.updateCalibration(personalAdapter.status());
             } else {
                 personalAdapter.adapt(baseProbs, embedding, finalProbs);
-                lastSnap = speechCoach.update(inferenceInput, finalProbs, stepSec);
-                hasSnap = true;
+                g_lastSnap = speechCoach.update(
+                    inferenceInput,
+                    finalProbs,
+                    rawPreFiller,
+                    modelRunner.hasPreFillerHead(),
+                    stepSec
+                );
+                g_hasSnap = true;
+                wifiDashboard.updateTelemetry(
+                    g_lastSnap,
+                    finalProbs,
+                    personalAdapter.status(),
+                    elapsedMs,
+                    microphone.overflowCount(),
+                    modelRunner.hasPreFillerHead()
+                );
 
-                const char* label = ModelRunner::kClassNames[lastSnap.labelIdx];
+                const char* label = ModelRunner::kClassNames[g_lastSnap.labelIdx];
                 const char* tag = "";
-                if (lastSnap.newFillerEvent) {
-                    tag = (lastSnap.labelIdx == 2) ? "  <-- FILLER (UH)" : "  <-- FILLER (UM)";
-                } else if (lastSnap.earlyWarning) {
+                if (g_lastSnap.newFillerEvent) {
+                    tag = (g_lastSnap.labelIdx == 2) ? "  <-- FILLER (UH)" : "  <-- FILLER (UM)";
+                } else if (g_lastSnap.earlyWarning) {
                     tag = "  <-- EARLY WARNING (SLOW DOWN)";
-                } else if (lastSnap.longPauseActive) {
+                } else if (g_lastSnap.longPauseActive) {
                     tag = "  <-- LONG PAUSE";
                 }
 
@@ -133,15 +161,15 @@ static void inferenceTask(void* /*param*/) {
                     Serial.printf(
                         "[%2lu ms|%s] %-7s %4.0f%% | risk:%3.0f%% | fluency:%3.0f (%s)%s\n",
                         static_cast<unsigned long>(elapsedMs),
-                        personalAdapter.isCalibrated() ? "ADAPT" : "BASE ",
+                        personalAdapter.isCalibrated() ? "SGD  " : "BASE ",
                         label,
-                        lastSnap.confidence * 100.0f,
-                        lastSnap.hesitationRisk * 100.0f,
-                        lastSnap.fluencyScore,
-                        lastSnap.deliveryTag,
+                        g_lastSnap.confidence * 100.0f,
+                        g_lastSnap.hesitationRisk * 100.0f,
+                        g_lastSnap.fluencyScore,
+                        g_lastSnap.deliveryTag,
                         tag
                     );
-                    // Structured telemetry line for the live laptop dashboard
+                    // Structured telemetry line for the optional USB laptop dashboard
                     Serial.printf(
                         "@JSON {\"type\":\"step\",\"ms\":%lu,\"adapted\":%s,\"label\":\"%s\","
                         "\"probs\":[%.3f,%.3f,%.3f,%.3f],\"risk\":%.3f,\"early_warn\":%s,"
@@ -152,25 +180,25 @@ static void inferenceTask(void* /*param*/) {
                         personalAdapter.isCalibrated() ? "true" : "false",
                         label,
                         finalProbs[0], finalProbs[1], finalProbs[2], finalProbs[3],
-                        lastSnap.hesitationRisk,
-                        lastSnap.earlyWarning ? "true" : "false",
-                        lastSnap.newFillerEvent ? "true" : "false",
-                        lastSnap.longPauseActive ? "true" : "false",
-                        lastSnap.fluencyScore,
-                        lastSnap.expressivenessScore,
-                        lastSnap.fillersPerMin,
-                        static_cast<unsigned>(lastSnap.uhEvents60s),
-                        static_cast<unsigned>(lastSnap.umEvents60s),
-                        static_cast<unsigned>(lastSnap.awkwardPauses60s),
-                        static_cast<unsigned>(lastSnap.earlyWarnings60s),
-                        lastSnap.deliveryTag
+                        g_lastSnap.hesitationRisk,
+                        g_lastSnap.earlyWarning ? "true" : "false",
+                        g_lastSnap.newFillerEvent ? "true" : "false",
+                        g_lastSnap.longPauseActive ? "true" : "false",
+                        g_lastSnap.fluencyScore,
+                        g_lastSnap.expressivenessScore,
+                        g_lastSnap.fillersPerMin,
+                        static_cast<unsigned>(g_lastSnap.uhEvents60s),
+                        static_cast<unsigned>(g_lastSnap.umEvents60s),
+                        static_cast<unsigned>(g_lastSnap.awkwardPauses60s),
+                        static_cast<unsigned>(g_lastSnap.earlyWarnings60s),
+                        g_lastSnap.deliveryTag
                     );
                 }
 
                 const uint32_t now = millis();
                 if (now - lastReportMs >= 15000) {
                     if (Serial && Serial.availableForWrite() >= 120) {
-                        speechCoach.printReport(lastSnap);
+                        speechCoach.printReport(g_lastSnap);
                         microphone.printOverflowStats();
                     }
                     lastReportMs = now;
@@ -203,11 +231,12 @@ void setup() {
 
     personalAdapter.begin();
     speechCoach.reset();
+    wifiDashboard.begin(dispatchCommand);
 
     xTaskCreatePinnedToCore(
         inferenceTask,
         "InferenceTask",
-        8192,
+        10240,
         nullptr,
         1,
         &inferenceTaskHandle,

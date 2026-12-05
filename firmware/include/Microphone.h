@@ -12,6 +12,7 @@ public:
     void getDmaInfo();
     bool registerOverflowCallback();
     void printOverflowStats();
+    uint32_t overflowCount();
 
     esp_err_t getLastError();
 

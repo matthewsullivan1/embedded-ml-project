@@ -11,8 +11,9 @@ struct CoachSnapshot {
     float confidence;
     float energyC0;
     float spectralFlux;
+    float rawPreFillerProb;     // 0.0 .. 1.0 raw neural-network pre-filler probability
     float hesitationRisk;       // 0.0 .. 1.0 smoothed pre-filler warning score
-    bool earlyWarning;          // true when hesitation precursors fire before a full filler
+    bool earlyWarning;          // true when pre-filler head fires before a full filler
     bool newFillerEvent;        // true on rising edge of a confident uh/um event
     bool longPauseActive;       // true when current mid-talk silence streak >= 2.0s
     float silenceStreakSec;
@@ -46,6 +47,8 @@ public:
     CoachSnapshot update(
         const float features[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
         const float probs[ModelRunner::kNumClasses],
+        float preFillerProb,
+        bool hasPreFillerHead,
         float stepSec
     );
 
