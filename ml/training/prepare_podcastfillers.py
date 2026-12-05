@@ -111,11 +111,12 @@ def prepare_podcastfillers(
 
     split_features = {"train": [], "val": [], "test": []}
     split_labels = {"train": [], "val": [], "test": []}
+    processed_count = 0
 
     with open(csv_path, "r", newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            raw_label = row.get("fullvoc_label", "")
+            raw_label = row.get("label_full_vocab") or row.get("fullvoc_label", "")
             target_class = LABEL_MAP.get(raw_label)
             if target_class is None or target_class not in class_to_idx:
                 continue
@@ -144,6 +145,9 @@ def prepare_podcastfillers(
 
             split_features[split_key].append(mfcc)
             split_labels[split_key].append(class_to_idx[target_class])
+            processed_count += 1
+            if processed_count % 5000 == 0:
+                print(f"Processed {processed_count} clips...", flush=True)
 
     arrays = {}
     for split_key in ("train", "val", "test"):

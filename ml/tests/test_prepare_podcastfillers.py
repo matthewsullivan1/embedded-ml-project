@@ -55,7 +55,7 @@ def test_prepare_podcastfillers_preserves_splits_and_shapes(tmp_path):
         writer.writerow([
             "pfID",
             "clip_name",
-            "fullvoc_label",
+            "label_full_vocab",
             "clip_split_subset",
             "episode_split_subset",
             "confidence",
