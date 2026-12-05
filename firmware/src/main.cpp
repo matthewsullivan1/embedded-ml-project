@@ -44,6 +44,9 @@ size_t featureWriteIndex = 0;
 size_t featureCount = 0;
 size_t framesSinceInference = 0;
 
+// Read in 20 ms chunks (HOP_SIZE = 320 samples) so the 90 ms I2S DMA buffer never fills up
+constexpr size_t kReadChunkSize = HOP_SIZE;
+
 // Run inference every 12 MFCC frames (~240 ms) on Core 0 so Core 1 never drops audio DMA
 constexpr size_t kInferenceStepFrames = 12;
 constexpr float kFillerThreshold = 0.65f;
@@ -76,6 +79,7 @@ static void copyChronologicalFeatures(
 static void inferenceTask(void* /*param*/) {
     float probs[ModelRunner::kNumClasses];
     float silenceStreakSec = 0.0f;
+    uint32_t lastStatsPrint = 0;
     const float stepSec =
         static_cast<float>(kInferenceStepFrames * HOP_SIZE) / static_cast<float>(SAMPLE_RATE);
 
@@ -108,17 +112,27 @@ static void inferenceTask(void* /*param*/) {
                 tag = "  <-- LONG PAUSE";
             }
 
-            Serial.printf(
-                "[%3lu ms] %-7s %5.1f%% | sil:%3.0f%% spe:%3.0f%% uh:%3.0f%% um:%3.0f%%%s\n",
-                static_cast<unsigned long>(elapsedMs),
-                label,
-                conf * 100.0f,
-                probs[0] * 100.0f,
-                probs[1] * 100.0f,
-                probs[2] * 100.0f,
-                probs[3] * 100.0f,
-                tag
-            );
+            if (Serial && Serial.availableForWrite() >= 96) {
+                Serial.printf(
+                    "[%3lu ms] %-7s %5.1f%% | sil:%3.0f%% spe:%3.0f%% uh:%3.0f%% um:%3.0f%%%s\n",
+                    static_cast<unsigned long>(elapsedMs),
+                    label,
+                    conf * 100.0f,
+                    probs[0] * 100.0f,
+                    probs[1] * 100.0f,
+                    probs[2] * 100.0f,
+                    probs[3] * 100.0f,
+                    tag
+                );
+            }
+        }
+
+        uint32_t now = millis();
+        if (now - lastStatsPrint >= 10000) {
+            if (Serial && Serial.availableForWrite() >= 96) {
+                microphone.printOverflowStats();
+            }
+            lastStatsPrint = now;
         }
 
         inferenceBusy = false;
@@ -154,6 +168,9 @@ void setup() {
         0
     );
 
+    // Give the Core-1 audio capture loop higher priority than inference so DMA never overflows
+    vTaskPrioritySet(nullptr, 3);
+
     if (!microphone.begin()) {
         Serial.println("Microphone initialization failed");
         while (true) {
@@ -168,21 +185,16 @@ void setup() {
         }
     }
 
-    Serial.println("Listening live... speak normally, pause, or say 'uh' / 'um'.");
+    // Print startup message BEFORE starting audio reads? Keep non-blocking here.
+    if (Serial && Serial.availableForWrite() >= 64) {
+        Serial.println("Listening live... speak normally, pause, or say 'uh' / 'um'.");
+    }
 }
 
 void loop() {
-    static uint32_t lastStatsPrint = 0;
-
-    size_t count = microphone.read(samples, CAPTURE_SIZE);
+    size_t count = microphone.read(samples, kReadChunkSize);
     if (count == 0) {
         return;
-    }
-
-    if (count != CAPTURE_SIZE) {
-        esp_err_t err = microphone.getLastError();
-        Serial.printf("Partial read: %zu / %zu\n", count, CAPTURE_SIZE);
-        Serial.printf("I2S error: %s (0x%x)\n", esp_err_to_name(err), static_cast<unsigned>(err));
     }
 
     preEmphasis(samples, processedSamples + retainedSamples, count, previousSample);
@@ -224,10 +236,4 @@ void loop() {
 
     retainedSamples = totalSamples - offset;
     memmove(processedSamples, processedSamples + offset, retainedSamples * sizeof(float));
-
-    uint32_t now = millis();
-    if (now - lastStatsPrint >= 10000) {
-        microphone.printOverflowStats();
-        lastStatsPrint = now;
-    }
 }
