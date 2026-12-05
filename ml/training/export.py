@@ -12,17 +12,49 @@ from training.train import make_dummy_data
 ML_DIR = Path(__file__).resolve().parent.parent
 
 
-def build_dual_output_model(model: keras.Model) -> keras.Model:
-    """Wrap a trained classifier so it outputs both class probs and the 64-dim embedding."""
-    dense_layers = [layer for layer in model.layers if isinstance(layer, keras.layers.Dense)]
-    if len(dense_layers) < 2:
-        raise ValueError("Model needs a penultimate Dense embedding layer before the output Dense layer")
+def has_prefiller_head(model: keras.Model) -> bool:
+    """Return True when the model includes a trained binary pre_filler head."""
+    return any(layer.name == "pre_filler" for layer in model.layers)
 
-    embedding_layer = dense_layers[-2]
-    return keras.Model(
-        inputs=model.inputs,
-        outputs=[model.output, embedding_layer.output],
+
+def build_export_model(
+    model: keras.Model,
+    include_embedding: bool = True,
+) -> keras.Model:
+    """Wrap a trained model so TFLite exports probs (4), optional pre_filler (1), and embedding (64)."""
+    layer_names = {layer.name: layer for layer in model.layers}
+
+    probs_tensor = (
+        layer_names["probs"].output
+        if "probs" in layer_names
+        else (model.output["probs"] if isinstance(model.output, dict) else model.output)
     )
+    outputs = [probs_tensor]
+
+    if "pre_filler" in layer_names:
+        outputs.append(layer_names["pre_filler"].output)
+
+    if include_embedding:
+        if "embedding" in layer_names:
+            emb_tensor = layer_names["embedding"].output
+        else:
+            dense_layers = [layer for layer in model.layers if isinstance(layer, keras.layers.Dense)]
+            if len(dense_layers) < 2:
+                raise ValueError(
+                    "Model needs a penultimate Dense embedding layer before the output Dense layer"
+                )
+            emb_tensor = dense_layers[-2].output
+        outputs.append(emb_tensor)
+
+    if len(outputs) == 1:
+        return model
+
+    return keras.Model(inputs=model.inputs, outputs=outputs)
+
+
+def build_dual_output_model(model: keras.Model) -> keras.Model:
+    """Backwards-compatible helper exposing probs + optional pre_filler + 64-dim embedding."""
+    return build_export_model(model, include_embedding=True)
 
 
 def convert_to_tflite(
@@ -36,7 +68,7 @@ def convert_to_tflite(
     if sample_count == 0:
         raise ValueError("calibration_data must contain at least one sample")
 
-    export_model = build_dual_output_model(model) if include_embedding else model
+    export_model = build_export_model(model, include_embedding=include_embedding)
 
     def representative_dataset():
         for i in range(sample_count):
@@ -46,7 +78,7 @@ def convert_to_tflite(
         converter.optimizations = [tf.lite.Optimize.DEFAULT]
         converter.representative_dataset = representative_dataset
         converter.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS_INT8]
-        # Keep external inputs/outputs as float32 so ESP32 firmware reads probs + embedding directly.
+        # Keep external inputs/outputs as float32 so ESP32 firmware reads probs + pre_filler + embedding directly.
         converter.inference_input_type = tf.float32
         converter.inference_output_type = tf.float32
         return converter.convert()
@@ -67,6 +99,7 @@ def write_c_header(
     classes: list[str],
     input_shape: tuple[int, ...],
     embedding_dim: int | None = 64,
+    include_prefiller: bool = False,
 ) -> None:
     """Write TFLite model bytes as an aligned C++17 array for the ESP32-S3."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -83,6 +116,8 @@ def write_c_header(
         f"// Input shape: {input_shape} (float32)",
         f"// Output classes ({len(classes)}): {class_map}",
     ]
+    if include_prefiller:
+        lines.append("// Output pre_filler: 1-dim float32 sigmoid early-warning risk (0..1)")
     if embedding_dim is not None:
         lines.append(f"// Output embedding: {embedding_dim}-dim float32 voice fingerprint")
     lines.append("alignas(16) inline constexpr unsigned char g_model_data[] = {")
@@ -108,6 +143,7 @@ def verify_tflite(
     sample_input: np.ndarray,
     expected_num_classes: int,
     expected_embedding_dim: int | None = 64,
+    expect_prefiller: bool = False,
 ) -> np.ndarray:
     """Run one forward pass through the exported TFLite file and verify outputs."""
     interpreter = tf.lite.Interpreter(model_path=str(tflite_path))
@@ -122,10 +158,13 @@ def verify_tflite(
 
     probs = None
     embedding = None
+    pre_filler = None
     for detail in output_details:
         tensor = interpreter.get_tensor(detail["index"])
         if tensor.shape == (1, expected_num_classes):
             probs = tensor
+        elif tensor.shape == (1, 1):
+            pre_filler = tensor
         elif expected_embedding_dim is not None and tensor.shape == (1, expected_embedding_dim):
             embedding = tensor
 
@@ -136,6 +175,14 @@ def verify_tflite(
         raise ValueError("TFLite probability output contains non-finite values")
     if abs(float(np.sum(probs)) - 1.0) >= 1e-2:
         raise ValueError(f"TFLite probabilities do not sum to 1.0: {np.sum(probs)}")
+
+    if expect_prefiller:
+        if pre_filler is None:
+            shapes = [tuple(d["shape"]) for d in output_details]
+            raise ValueError(f"Expected pre_filler output (1, 1), found {shapes}")
+        risk = float(pre_filler[0, 0])
+        if not np.isfinite(risk) or risk < -1e-3 or risk > 1.0 + 1e-3:
+            raise ValueError(f"TFLite pre_filler output out of [0, 1] range: {risk}")
 
     if expected_embedding_dim is not None:
         if embedding is None:
@@ -225,6 +272,7 @@ def main():
     model = keras.models.load_model(args.model)
     include_embedding = not args.no_embedding
     embedding_dim = 64 if include_embedding else None
+    prefiller = has_prefiller_head(model)
 
     if args.npz is not None:
         print(f"Using pre-split MFCC data from {args.npz} for int8 calibration...")
@@ -237,30 +285,50 @@ def main():
         print(f"Loading calibration .wav files from {args.data_dir}...")
         X, y = load_dataset(args.data_dir, audio_config, model_config)
 
-    calibration = sample_balanced(X, y, total_samples=100, seed=model_config["random_seed"])
-    tflite_bytes = convert_to_tflite(model, calibration, include_embedding=include_embedding)
+    calibration = sample_balanced(X, y, total_samples=150, seed=model_config["random_seed"])
+    tflite_bytes = convert_to_tflite(
+        model,
+        calibration,
+        max_calibration_samples=150,
+        include_embedding=include_embedding,
+    )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     tflite_path = args.out_dir / "model.tflite"
     header_path = args.out_dir / "model_data.h"
 
     tflite_path.write_bytes(tflite_bytes)
-    write_c_header(tflite_bytes, header_path, classes, input_shape, embedding_dim=embedding_dim)
+    write_c_header(
+        tflite_bytes,
+        header_path,
+        classes,
+        input_shape,
+        embedding_dim=embedding_dim,
+        include_prefiller=prefiller,
+    )
 
-    keras_probs = model.predict(calibration[:1], verbose=0)[0]
+    raw_pred = model.predict(calibration[:1], verbose=0)
+    keras_probs = raw_pred["probs"][0] if isinstance(raw_pred, dict) else raw_pred[0]
     tflite_probs = verify_tflite(
         tflite_path,
         calibration[:1],
         len(classes),
         expected_embedding_dim=embedding_dim,
+        expect_prefiller=prefiller,
     )
 
     keras_bytes = args.model.stat().st_size
     tflite_size = len(tflite_bytes)
 
+    out_desc = ["probs (4)"]
+    if prefiller:
+        out_desc.append("pre_filler (1)")
+    if include_embedding:
+        out_desc.append("embedding (64)")
+
     print(f"Keras model size:  {keras_bytes:,} bytes ({keras_bytes / 1024:.2f} KB)")
     print(f"TFLite int8 size:  {tflite_size:,} bytes ({tflite_size / 1024:.2f} KB)")
-    print(f"Dual-output mode:  {'probs (4) + embedding (64)' if include_embedding else 'probs (4) only'}")
+    print(f"Exported outputs:  {' + '.join(out_desc)}")
     print(f"Keras probs[0]:    {np.round(keras_probs, 4)} -> {classes[int(np.argmax(keras_probs))]}")
     print(f"TFLite probs[0]:   {np.round(tflite_probs, 4)} -> {classes[int(np.argmax(tflite_probs))]}")
     print(f"Saved TFLite to:   {tflite_path}")

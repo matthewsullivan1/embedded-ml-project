@@ -53,6 +53,62 @@ def run_tflite_batch(
     return probs, embs
 
 
+def fit_residual_sgd(
+    base_probs: np.ndarray,
+    embeddings: np.ndarray,
+    labels: np.ndarray,
+    num_classes: int = 4,
+    lr: float = 0.8,
+    epochs: int = 80,
+    l2: float = 0.05,
+) -> tuple[np.ndarray, np.ndarray, float, float]:
+    """Train a residual linear head (W, b) via L2-regularized cross-entropy SGD.
+
+    Computes logits = log(base_probs + eps) + embeddings @ W.T + b.
+    Starts at W=0, b=0 (exact base model) and uses gradient descent to correct
+    speaker-specific accent/mic errors without forgetting general knowledge.
+    """
+    n, dim = embeddings.shape
+    W = np.zeros((num_classes, dim), dtype=np.float32)
+    b = np.zeros((num_classes,), dtype=np.float32)
+    base_logits = np.log(np.clip(base_probs, 1e-6, 1.0)).astype(np.float32)
+
+    one_hot = np.zeros((n, num_classes), dtype=np.float32)
+    one_hot[np.arange(n), labels] = 1.0
+
+    initial_loss = 0.0
+    final_loss = 0.0
+    for ep in range(epochs):
+        logits = base_logits + embeddings @ W.T + b[None, :]
+        probs = softmax(logits)
+        ce = -float(np.mean(np.log(np.clip(probs[np.arange(n), labels], 1e-7, 1.0))))
+        reg = 0.5 * l2 * (float(np.sum(W * W)) + float(np.sum(b * b)))
+        loss = ce + reg
+        if ep == 0:
+            initial_loss = loss
+        final_loss = loss
+
+        diff = (probs - one_hot) / float(n)  # (n, C)
+        grad_W = diff.T @ embeddings + l2 * W
+        grad_b = np.sum(diff, axis=0) + l2 * b
+
+        W -= lr * grad_W
+        b -= lr * grad_b
+
+    return W, b, initial_loss, final_loss
+
+
+def predict_residual_sgd(
+    base_probs: np.ndarray,
+    embeddings: np.ndarray,
+    W: np.ndarray,
+    b: np.ndarray,
+) -> np.ndarray:
+    """Apply trained residual SGD weights on top of base DS-CNN probabilities."""
+    base_logits = np.log(np.clip(base_probs, 1e-6, 1.0)).astype(np.float32)
+    return softmax(base_logits + embeddings @ W.T + b[None, :])
+
+
 def evaluate_few_shot_adaptation(
     model_path: Path,
     csv_path: Path,
@@ -62,8 +118,11 @@ def evaluate_few_shot_adaptation(
     shots_per_class: int = 5,
     alpha: float = 0.35,
     temperature: float = 8.0,
+    sgd_lr: float = 0.8,
+    sgd_epochs: int = 80,
+    sgd_l2: float = 0.05,
 ) -> dict:
-    """Benchmark 0-shot general model vs K-shot prototype adaptation per unseen test podcast."""
+    """Benchmark 0-shot general model vs K-shot prototypes vs K-shot on-device SGD backprop."""
     classes = model_config["classes"]
     class_to_idx = {name: i for i, name in enumerate(classes)}
     rng = np.random.default_rng(model_config["random_seed"])
@@ -94,7 +153,8 @@ def evaluate_few_shot_adaptation(
     interpreter.allocate_tensors()
 
     base_correct = 0
-    adapt_correct = 0
+    proto_correct = 0
+    sgd_correct = 0
     total_eval = 0
     evaluated_shows = 0
 
@@ -129,7 +189,7 @@ def evaluate_few_shot_adaptation(
                     query_X.append(mfcc)
                     query_y.append(c)
 
-        # Add silence calibration & query clips (real Noise if present + quiet room)
+        # Add silence calibration & query clips
         syn_sil = generate_synthetic_silence(shots_per_class + 10, target_samples, audio_config, rng)
         for i in range(shots_per_class):
             support_X.append(syn_sil[i])
@@ -143,41 +203,60 @@ def evaluate_few_shot_adaptation(
         query_X_arr = np.array(query_X, dtype=np.float32)
         query_y_arr = np.array(query_y, dtype=np.int32)
 
-        _, sup_embs = run_tflite_batch(interpreter, support_X_arr)
+        sup_base_probs, sup_embs = run_tflite_batch(interpreter, support_X_arr)
         sup_embs = l2_normalize(sup_embs)
 
+        # Method A: Prototype averaging (previous baseline)
         prototypes = np.zeros((len(classes), sup_embs.shape[1]), dtype=np.float32)
         for c in range(len(classes)):
             proto = np.mean(sup_embs[support_y_arr == c], axis=0)
             prototypes[c] = proto / max(float(np.linalg.norm(proto)), 1e-8)
 
+        # Method B: Real on-device residual SGD backpropagation (260 trainable floats)
+        W_sgd, b_sgd, _, _ = fit_residual_sgd(
+            sup_base_probs,
+            sup_embs,
+            support_y_arr,
+            num_classes=len(classes),
+            lr=sgd_lr,
+            epochs=sgd_epochs,
+            l2=sgd_l2,
+        )
+
         q_base_probs, q_embs = run_tflite_batch(interpreter, query_X_arr)
         q_embs = l2_normalize(q_embs)
         q_proto_probs = softmax((q_embs @ prototypes.T) * temperature)
-        q_blended = (1.0 - alpha) * q_base_probs + alpha * q_proto_probs
+        q_proto_blended = (1.0 - alpha) * q_base_probs + alpha * q_proto_probs
+        q_sgd_probs = predict_residual_sgd(q_base_probs, q_embs, W_sgd, b_sgd)
 
         b_acc = float(np.mean(np.argmax(q_base_probs, axis=1) == query_y_arr))
-        a_acc = float(np.mean(np.argmax(q_blended, axis=1) == query_y_arr))
+        p_acc = float(np.mean(np.argmax(q_proto_blended, axis=1) == query_y_arr))
+        s_acc = float(np.mean(np.argmax(q_sgd_probs, axis=1) == query_y_arr))
+
         base_correct += int(np.sum(np.argmax(q_base_probs, axis=1) == query_y_arr))
-        adapt_correct += int(np.sum(np.argmax(q_blended, axis=1) == query_y_arr))
+        proto_correct += int(np.sum(np.argmax(q_proto_blended, axis=1) == query_y_arr))
+        sgd_correct += int(np.sum(np.argmax(q_sgd_probs, axis=1) == query_y_arr))
         total_eval += len(query_y_arr)
         evaluated_shows += 1
 
         print(
-            f"  {show_name[:38]:<38} | n={len(query_y_arr):>3} | "
-            f"base: {b_acc:6.2%} -> adapted: {a_acc:6.2%} ({a_acc - b_acc:+.2%})"
+            f"  {show_name[:34]:<34} | n={len(query_y_arr):>3} | "
+            f"0-shot: {b_acc:6.2%} | proto: {p_acc:6.2%} | SGD: {s_acc:6.2%} ({s_acc - b_acc:+.2%})"
         )
 
     base_overall = base_correct / max(total_eval, 1)
-    adapt_overall = adapt_correct / max(total_eval, 1)
+    proto_overall = proto_correct / max(total_eval, 1)
+    sgd_overall = sgd_correct / max(total_eval, 1)
     print(f"\nEvaluated {evaluated_shows} unseen podcast shows ({total_eval} query clips, {shots_per_class}-shot):")
-    print(f"  General DS-CNN (0-shot):           {base_overall:.2%}")
-    print(f"  + Personal Prototypes ({shots_per_class}-shot):  {adapt_overall:.2%} ({adapt_overall - base_overall:+.2%})")
+    print(f"  General DS-CNN (0-shot):                 {base_overall:.2%}")
+    print(f"  + Prototype Averaging ({shots_per_class}-shot):        {proto_overall:.2%} ({proto_overall - base_overall:+.2%})")
+    print(f"  + On-Device SGD Backprop ({shots_per_class}-shot):     {sgd_overall:.2%} ({sgd_overall - base_overall:+.2%})")
     return {
         "shows": evaluated_shows,
         "total_eval": total_eval,
         "base_acc": base_overall,
-        "adapted_acc": adapt_overall,
+        "proto_acc": proto_overall,
+        "sgd_acc": sgd_overall,
     }
 
 
@@ -189,6 +268,9 @@ def main():
     parser.add_argument("--shots", type=int, default=5)
     parser.add_argument("--alpha", type=float, default=0.35)
     parser.add_argument("--temperature", type=float, default=8.0)
+    parser.add_argument("--sgd-lr", type=float, default=0.8)
+    parser.add_argument("--sgd-epochs", type=int, default=80)
+    parser.add_argument("--sgd-l2", type=float, default=0.05)
     args = parser.parse_args()
 
     audio_config = load_config(ML_DIR / "configs" / "audio.json")
@@ -203,6 +285,9 @@ def main():
         shots_per_class=args.shots,
         alpha=args.alpha,
         temperature=args.temperature,
+        sgd_lr=args.sgd_lr,
+        sgd_epochs=args.sgd_epochs,
+        sgd_l2=args.sgd_l2,
     )
 
 

@@ -167,8 +167,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
       if (d.type === "cal_done") {
         banner.style.display = "block";
-        banner.textContent = "Personal voice & accent adaptation saved to ESP32-S3 flash!";
-        setTimeout(() => { banner.style.display = "none"; }, 4000);
+        if (d.train_ms !== undefined && d.loss_before !== undefined) {
+          banner.textContent = `On-device SGD trained ${d.epochs} epochs in ${d.train_ms} ms (loss ${d.loss_before.toFixed(3)} -> ${d.loss_after.toFixed(3)}) and saved to ESP32-S3 flash!`;
+        } else {
+          banner.textContent = "Personal voice & accent adaptation saved to ESP32-S3 flash!";
+        }
+        setTimeout(() => { banner.style.display = "none"; }, 6000);
         return;
       }
       if (d.type !== "step") return;
