@@ -44,6 +44,8 @@ void FeatureExtractor::process(const int16_t* samples, size_t count){
         processFrame(processedSamples_ + offset);
     }
 
+    retainedSamples_ = totalSamples - offset;
+
     memmove(processedSamples_, processedSamples_ + offset, retainedSamples_ * sizeof(float));
 }
 
