@@ -72,7 +72,7 @@ def main():
     if args.dummy:
         print("Running in DUMMY mode with generated fake data...")
         X, y = make_dummy_data(audio_config, model_config)
-        epochs = args.epochs or 5
+        epochs = args.epochs or 25
     else:
         print(f"Loading .wav files from {args.data_dir}...")
         X, y = load_dataset(args.data_dir, audio_config, model_config)
@@ -111,6 +111,7 @@ def main():
         keras.callbacks.EarlyStopping(
             monitor="val_loss",
             patience=6,
+            start_from_epoch=10,
             restore_best_weights=True,
         ),
     ]
@@ -126,11 +127,12 @@ def main():
     )
 
     # 6. Test on the sealed final exam (X_test)
-    test_loss, test_acc = model.evaluate(X_test, y_test, verbose=0)
+    best_model = keras.models.load_model(best_model_path)
+    test_loss, test_acc = best_model.evaluate(X_test, y_test, verbose=0)
     print(f"\nFinal Test Loss: {test_loss:.4f} | Final Test Accuracy: {test_acc:.2%}")
 
     # Pick the highest probability out of the 4 Softmax outputs for each clip
-    probs = model.predict(X_test, verbose=0)
+    probs = best_model.predict(X_test, verbose=0)
     preds = np.argmax(probs, axis=1)
 
     print("\nConfusion Matrix (rows = true label, cols = predicted label):")

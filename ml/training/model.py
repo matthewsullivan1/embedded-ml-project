@@ -13,19 +13,19 @@ def build_model(
 
             # Block 1: spot simple shapes in the (50, 13) MFCC picture
             layers.Conv2D(16, (3, 3), padding="same", use_bias=False),
-            layers.BatchNormalization(),
+            layers.BatchNormalization(momentum=0.9),
             layers.ReLU(),
             layers.MaxPooling2D((2, 2)),
 
             # Block 2: combine simple shapes into sound patterns
             layers.Conv2D(32, (3, 3), padding="same", use_bias=False),
-            layers.BatchNormalization(),
+            layers.BatchNormalization(momentum=0.9),
             layers.ReLU(),
             layers.MaxPooling2D((2, 2)),
 
             # Block 3: refine patterns
             layers.Conv2D(32, (3, 3), padding="same", use_bias=False),
-            layers.BatchNormalization(),
+            layers.BatchNormalization(momentum=0.9),
             layers.ReLU(),
 
             # Summarize clues, prevent memorizing, and make the 4-way guess
