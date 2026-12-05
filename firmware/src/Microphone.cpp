@@ -98,13 +98,9 @@ void Microphone::printOverflowStats(){
 }
 
 uint32_t Microphone::getOverflowCount() {
-
     portENTER_CRITICAL(&overflowMux_);
-
     uint32_t count = overflowCount_;
-
     portEXIT_CRITICAL(&overflowMux_);
-
     return count;
 }
 
