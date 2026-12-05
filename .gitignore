@@ -10,5 +10,6 @@
 
 __pycache__/
 ml/datasets/raw/
-ml/artifacts
+ml/artifacts/*
+!ml/artifacts/model.tflite
 docs/
