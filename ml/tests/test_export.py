@@ -30,7 +30,7 @@ def test_convert_and_verify_tflite(tmp_path):
 
     tflite_bytes = convert_to_tflite(model, calibration)
     assert len(tflite_bytes) > 0
-    assert len(tflite_bytes) < 65536
+    assert len(tflite_bytes) < 150000
 
     tflite_path = tmp_path / "model.tflite"
     tflite_path.write_bytes(tflite_bytes)

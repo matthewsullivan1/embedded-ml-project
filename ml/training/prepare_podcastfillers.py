@@ -9,12 +9,12 @@ from training.dataset import load_audio, load_config, slice_or_pad
 
 ML_DIR = Path(__file__).resolve().parent.parent
 
-# Map PodcastFillers fullvoc_label values to our 4 target classes in model.json.
+# Map PodcastFillers label_full_vocab values to our 4 target classes in model.json.
+# Excluded: Agree ("uh-huh"/"mm-hmm"), Music, Laughter, Breath, Overlap, etc.
 LABEL_MAP = {
     "Noise": "silence",
     "Words": "speech",
     "Repetitions": "speech",
-    "Agree": "speech",
     "Uh": "uh",
     "Um": "um",
 }
@@ -93,7 +93,7 @@ def prepare_podcastfillers(
     audio_config: dict,
     model_config: dict,
     output_path: Path,
-    min_confidence: float = 0.6,
+    min_confidence: float = 0.8,
     max_per_class: int | None = None,
     synthetic_silence_total: int = 3000,
 ) -> dict:
@@ -242,7 +242,7 @@ def main():
     parser.add_argument(
         "--min-confidence",
         type=float,
-        default=0.6,
+        default=0.8,
         help="Minimum annotator confidence (0.0 to 1.0)",
     )
     parser.add_argument(

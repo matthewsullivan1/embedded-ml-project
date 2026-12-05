@@ -39,15 +39,16 @@ def test_prepare_podcastfillers_preserves_splits_and_shapes(tmp_path):
         ("00007", "Words", "validation", "validation", "0.90"),
         ("00008", "Uh", "test", "test", "0.90"),
         ("00009", "Um", "test", "test", "0.90"),
-        ("00010", "Agree", "test", "test", "0.90"),
+        ("00010", "Words", "test", "test", "0.90"),
         # Noise clips live in clip_split_subset="extra" and belong to episode_split_subset
         ("00011", "Noise", "extra", "train", "0.85"),
         ("00012", "Noise", "extra", "validation", "0.85"),
         ("00013", "Noise", "extra", "test", "0.85"),
-        # Should be skipped: ignored classes & low confidence
+        # Should be skipped: ignored classes (Music, Breath, Agree) & low confidence
         ("00014", "Music", "train", "train", "1.00"),
         ("00015", "Breath", "train", "train", "1.00"),
         ("00016", "Uh", "train", "train", "0.20"),
+        ("00017", "Agree", "train", "train", "1.00"),
     ]
 
     with open(csv_path, "w", newline="", encoding="utf-8") as f:

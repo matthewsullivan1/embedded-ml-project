@@ -2,6 +2,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
+import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix
 from sklearn.utils.class_weight import compute_class_weight
 from tensorflow import keras
@@ -38,6 +39,66 @@ def make_dummy_data(
     return np.concatenate(X_list, axis=0), np.concatenate(y_list, axis=0)
 
 
+def augment_mfcc(
+    x: tf.Tensor,
+    y: tf.Tensor,
+    w: tf.Tensor,
+) -> tuple[tf.Tensor, tf.Tensor, tf.Tensor]:
+    """Apply time shift, SpecAugment masks, and light noise during training."""
+    shift = tf.random.uniform([], -4, 5, dtype=tf.int32)
+    x = tf.roll(x, shift=shift, axis=0)
+
+    num_frames = tf.shape(x)[0]
+    do_time_mask = tf.random.uniform([]) < 0.5
+
+    def apply_time_mask():
+        width = tf.random.uniform([], 1, 7, dtype=tf.int32)
+        start = tf.random.uniform([], 0, num_frames - width + 1, dtype=tf.int32)
+        idx = tf.range(num_frames)[:, None, None]
+        mask = (idx >= start) & (idx < start + width)
+        fill = tf.reduce_mean(x, axis=0, keepdims=True)
+        return tf.where(mask, fill, x)
+
+    x = tf.cond(do_time_mask, apply_time_mask, lambda: x)
+
+    num_coeffs = tf.shape(x)[1]
+    do_freq_mask = tf.random.uniform([]) < 0.5
+
+    def apply_freq_mask():
+        col = tf.random.uniform([], 1, num_coeffs, dtype=tf.int32)
+        c_idx = tf.range(num_coeffs)[None, :, None]
+        mask = tf.equal(c_idx, col)
+        return tf.where(mask, tf.zeros_like(x), x)
+
+    x = tf.cond(do_freq_mask, apply_freq_mask, lambda: x)
+    x = x + tf.random.normal(tf.shape(x), stddev=0.15)
+    return x, y, w
+
+
+def make_train_dataset(
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    class_weight_dict: dict[int, float],
+    batch_size: int,
+    seed: int,
+    augment: bool = True,
+) -> tf.data.Dataset:
+    """Build a shuffled, weighted tf.data.Dataset with optional augmentation."""
+    sample_weights = np.array(
+        [class_weight_dict[int(lbl)] for lbl in y_train],
+        dtype=np.float32,
+    )
+    ds = tf.data.Dataset.from_tensor_slices((X_train, y_train, sample_weights))
+    ds = ds.shuffle(
+        buffer_size=min(len(X_train), 10000),
+        seed=seed,
+        reshuffle_each_iteration=True,
+    )
+    if augment:
+        ds = ds.map(augment_mfcc, num_parallel_calls=tf.data.AUTOTUNE)
+    return ds.batch(batch_size).prefetch(tf.data.AUTOTUNE)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Train the audio classifier")
     parser.add_argument(
@@ -68,6 +129,11 @@ def main():
         type=int,
         default=None,
         help="Override number of training epochs from model.json",
+    )
+    parser.add_argument(
+        "--no-augment",
+        action="store_true",
+        help="Disable SpecAugment and time-shift training augmentation",
     )
     args = parser.parse_args()
 
@@ -133,22 +199,35 @@ def main():
             monitor="val_loss",
             save_best_only=True,
         ),
+        keras.callbacks.ReduceLROnPlateau(
+            monitor="val_loss",
+            factor=0.5,
+            patience=3,
+            min_lr=1e-5,
+            verbose=1,
+        ),
         keras.callbacks.EarlyStopping(
             monitor="val_loss",
-            patience=6,
-            start_from_epoch=10,
+            patience=10,
+            start_from_epoch=12,
             restore_best_weights=True,
         ),
     ]
 
-    # 5. Train the model
-    model.fit(
+    # 5. Train the model (with balanced sample weights + optional SpecAugment)
+    use_augment = (not args.no_augment) and (not args.dummy)
+    train_ds = make_train_dataset(
         X_train,
         y_train,
-        validation_data=(X_val, y_val),
+        class_weight_dict=class_weight_dict,
         batch_size=model_config["batch_size"],
+        seed=model_config["random_seed"],
+        augment=use_augment,
+    )
+    model.fit(
+        train_ds,
+        validation_data=(X_val, y_val),
         epochs=epochs,
-        class_weight=class_weight_dict,
         callbacks=callbacks,
     )
 
