@@ -2,12 +2,13 @@
 #include <cmath>
 #include <cstring>
 
-
-#include "Microphone.h"
 #include "AudioConfig.h"
+#include "Microphone.h"
+#include "ModelRunner.h"
 #include "utils.h"
 
 Microphone microphone;
+ModelRunner modelRunner;
 
 // Constants defined in AudioConfig.h under namespace AudioConfig
 using AudioConfig::SAMPLE_RATE;
@@ -20,67 +21,39 @@ using AudioConfig::MEL_FILTER_COUNT;
 using AudioConfig::MFCC_COUNT;
 using AudioConfig::FEATURE_FRAME_COUNT;
 
-
-// Collection of arrays to store intermediate results
-// Could possibly optimize some out with in place operations
-// However this only uses 15% of the total ram
-int16_t samples[CAPTURE_SIZE];        // Raw PCM audio samples from microphone.read()
-float processedSamples[CAPTURE_SIZE + FRAME_SIZE - 1]; // Normalized + preemphasized PCM data
+// Intermediate audio preprocessing buffers
+int16_t samples[CAPTURE_SIZE];
+float processedSamples[CAPTURE_SIZE + FRAME_SIZE - 1];
 size_t retainedSamples = 0;
-float previousSample = 0.0f;          // Updates to most recent previous sample
-float hammingWindow[FRAME_SIZE];	  // Hamming window coefficients
-float windowedFrame[FFT_SIZE]; 	  	  // stores hamming window application + real component of FFT
-float fftImag[FFT_SIZE];			  // stores imaginary component of FFT
-uint16_t reversedBits[FFT_SIZE];	  // reversed bit values of each indice of FFT_SIZE
-float twiddleReal[FFT_SIZE / 2];	  // LUT for real twiddle factors
-float twiddleImag[FFT_SIZE / 2];	  // LUT for imaginary twiddle factors
-float powerSpectrum[SPECTRUM_SIZE];   // intermediate array for power spectrum bins
+float previousSample = 0.0f;
+float hammingWindow[FRAME_SIZE];
+float windowedFrame[FFT_SIZE];
+float fftImag[FFT_SIZE];
+uint16_t reversedBits[FFT_SIZE];
+float twiddleReal[FFT_SIZE / 2];
+float twiddleImag[FFT_SIZE / 2];
+float powerSpectrum[SPECTRUM_SIZE];
 MelFilter melFilters[MEL_FILTER_COUNT];
 float melWeights[SPECTRUM_SIZE * 2];
 float melEnergies[MEL_FILTER_COUNT];
 float dctLUT[MFCC_COUNT * MEL_FILTER_COUNT];
 float mfcc[MFCC_COUNT];
-float featureBuffer[FEATURE_FRAME_COUNT][MFCC_COUNT]; // ring buffer for 1s of continuous audio
+float featureBuffer[FEATURE_FRAME_COUNT][MFCC_COUNT];  // ring buffer for 1s of audio
 
 size_t featureWriteIndex = 0;
 size_t featureCount = 0;
+size_t framesSinceInference = 0;
 
-void setup() {
+// Run inference every 12 MFCC frames (~240 ms) on Core 0 so Core 1 never drops audio DMA
+constexpr size_t kInferenceStepFrames = 12;
+constexpr float kFillerThreshold = 0.65f;
+constexpr float kPauseAlertSeconds = 2.0f;
 
-	generateHammingWindow(hammingWindow, FRAME_SIZE);
-	generateBitReversalLUT(reversedBits, FFT_SIZE);
-	generateTwiddleLUT(twiddleReal, twiddleImag, FFT_SIZE);
-	generateMelFilterBank(melFilters, melWeights);
-	generateDctLUT(dctLUT);
-
-    Serial.begin(115200);
-
-    if (!microphone.begin()) {
-        Serial.println("Microphone initialization failed");
-
-        while (true) {
-            delay(1000);
-        }
-    }
-
-    // Note that any blocking operation after this point may cause DMA overflow to be reported, even if 
-    // the operation was before the main audio collection loop started
-
-    // debug
-    // microphone.getDmaInfo();
-
-    if (!microphone.registerOverflowCallback()){
-
-    	Serial.println("Failed to register DMA overflow callback");
-
-		while (true) {
-			delay(1000);
-		}
-    }
-}
+float inferenceInput[FEATURE_FRAME_COUNT][MFCC_COUNT];
+volatile bool inferenceBusy = false;
+TaskHandle_t inferenceTaskHandle = nullptr;
 
 static void appendFeatureVector(const float* features) {
-
     memcpy(featureBuffer[featureWriteIndex], features, MFCC_COUNT * sizeof(float));
 
     featureWriteIndex = (featureWriteIndex + 1) % FEATURE_FRAME_COUNT;
@@ -90,117 +63,171 @@ static void appendFeatureVector(const float* features) {
     }
 }
 
-static void printFeatureStats() {
-
-    if (featureCount < FEATURE_FRAME_COUNT) {
-        Serial.printf("Filling feature buffer: %zu / %zu\n",
-                      featureCount, FEATURE_FRAME_COUNT);
-        return;
-    }
-
-    size_t invalidCount = 0;
-
-    float minC0 = INFINITY;
-    float maxC0 = -INFINITY;
-
+// Unwrap the circular ring buffer into chronological order (oldest frame -> newest frame)
+static void copyChronologicalFeatures(
+    float dest[FEATURE_FRAME_COUNT][MFCC_COUNT]
+) {
     for (size_t i = 0; i < FEATURE_FRAME_COUNT; i++) {
+        const size_t srcRow = (featureWriteIndex + i) % FEATURE_FRAME_COUNT;
+        memcpy(dest[i], featureBuffer[srcRow], MFCC_COUNT * sizeof(float));
+    }
+}
 
-        for (size_t j = 0; j < MFCC_COUNT; j++) {
+static void inferenceTask(void* /*param*/) {
+    float probs[ModelRunner::kNumClasses];
+    float silenceStreakSec = 0.0f;
+    const float stepSec =
+        static_cast<float>(kInferenceStepFrames * HOP_SIZE) / static_cast<float>(SAMPLE_RATE);
 
-            if (!std::isfinite(featureBuffer[i][j])) {
-                invalidCount++;
+    while (true) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+        uint32_t elapsedMs = 0;
+        if (modelRunner.predict(inferenceInput, probs, elapsedMs)) {
+            size_t bestIdx = 0;
+            for (size_t i = 1; i < ModelRunner::kNumClasses; i++) {
+                if (probs[i] > probs[bestIdx]) {
+                    bestIdx = i;
+                }
             }
+
+            const char* label = ModelRunner::kClassNames[bestIdx];
+            const float conf = probs[bestIdx];
+
+            if (bestIdx == 0 && conf >= kFillerThreshold) {
+                silenceStreakSec =
+                    (silenceStreakSec == 0.0f) ? 1.0f : (silenceStreakSec + stepSec);
+            } else {
+                silenceStreakSec = 0.0f;
+            }
+
+            const char* tag = "";
+            if ((bestIdx == 2 || bestIdx == 3) && conf >= kFillerThreshold) {
+                tag = (bestIdx == 2) ? "  <-- FILLER (UH)" : "  <-- FILLER (UM)";
+            } else if (bestIdx == 0 && silenceStreakSec >= kPauseAlertSeconds) {
+                tag = "  <-- LONG PAUSE";
+            }
+
+            Serial.printf(
+                "[%3lu ms] %-7s %5.1f%% | sil:%3.0f%% spe:%3.0f%% uh:%3.0f%% um:%3.0f%%%s\n",
+                static_cast<unsigned long>(elapsedMs),
+                label,
+                conf * 100.0f,
+                probs[0] * 100.0f,
+                probs[1] * 100.0f,
+                probs[2] * 100.0f,
+                probs[3] * 100.0f,
+                tag
+            );
         }
 
-        minC0 = fminf(minC0, featureBuffer[i][0]);
-        maxC0 = fmaxf(maxC0, featureBuffer[i][0]);
+        inferenceBusy = false;
+    }
+}
+
+void setup() {
+    generateHammingWindow(hammingWindow, FRAME_SIZE);
+    generateBitReversalLUT(reversedBits, FFT_SIZE);
+    generateTwiddleLUT(twiddleReal, twiddleImag, FFT_SIZE);
+    generateMelFilterBank(melFilters, melWeights);
+    generateDctLUT(dctLUT);
+
+    Serial.begin(115200);
+    delay(1500);
+    Serial.println("\n=== Filler Word Detector (ESP32-S3 + TFLite Micro) ===");
+
+    // Initialize model BEFORE microphone so AllocateTensors does not trigger DMA overflow
+    if (!modelRunner.begin()) {
+        Serial.println("Model initialization failed");
+        while (true) {
+            delay(1000);
+        }
     }
 
-    Serial.printf(
-        "Features: %zu x %zu | Write index: %zu | "
-        "Invalid: %zu | C0 range: [%.2f, %.2f]\n",
-        featureCount,
-        MFCC_COUNT,
-        featureWriteIndex,
-        invalidCount,
-        minC0,
-        maxC0
+    xTaskCreatePinnedToCore(
+        inferenceTask,
+        "InferenceTask",
+        8192,
+        nullptr,
+        1,
+        &inferenceTaskHandle,
+        0
     );
+
+    if (!microphone.begin()) {
+        Serial.println("Microphone initialization failed");
+        while (true) {
+            delay(1000);
+        }
+    }
+
+    if (!microphone.registerOverflowCallback()) {
+        Serial.println("Failed to register DMA overflow callback");
+        while (true) {
+            delay(1000);
+        }
+    }
+
+    Serial.println("Listening live... speak normally, pause, or say 'uh' / 'um'.");
 }
 
 void loop() {
+    static uint32_t lastStatsPrint = 0;
 
-	static uint32_t lastOverflowPrint = 0;  // Counter 
+    size_t count = microphone.read(samples, CAPTURE_SIZE);
+    if (count == 0) {
+        return;
+    }
 
-	// The microphone DMA buffer is 2880 bytes, which is about 90ms of audio. CAPTURE_SIZE is 
-	size_t count = microphone.read(samples, CAPTURE_SIZE);
+    if (count != CAPTURE_SIZE) {
+        esp_err_t err = microphone.getLastError();
+        Serial.printf("Partial read: %zu / %zu\n", count, CAPTURE_SIZE);
+        Serial.printf("I2S error: %s (0x%x)\n", esp_err_to_name(err), static_cast<unsigned>(err));
+    }
 
-	if (count == 0) {
-		return;
-	}
+    preEmphasis(samples, processedSamples + retainedSamples, count, previousSample);
 
-	// Under normal circumstances microphone.read() will block sequential instructions from executing if
-	// CAPTURE_SIZE bytes are not ready to be read from the DMA buffer. So we should always expect count
-	// (bytes read from microphone.read()) to be equal to CAPTURE_SIZE. This branch indicates some error 
-	// occured in microphone.read() and caused it to return early 
+    size_t totalSamples = retainedSamples + count;
+    size_t offset = 0;
 
-	if (count != CAPTURE_SIZE){
-		esp_err_t err = microphone.getLastError();
+    for (; offset + FRAME_SIZE <= totalSamples; offset += HOP_SIZE) {
+        const float* frame = processedSamples + offset;
 
-		Serial.printf("Partial read: %zu / %zu\n", count, CAPTURE_SIZE);
-		Serial.printf("I2S error: %s (0x%x)\n", esp_err_to_name(err), (unsigned)err);
-	}
+        applyWindow(frame, hammingWindow, windowedFrame, FRAME_SIZE);
 
-	// Normalize amplitude values & perform pre emphasis to amplify higher frequencies
-	preEmphasis(samples, processedSamples + retainedSamples, count, previousSample);
-	
-	size_t totalSamples = retainedSamples + count; 
-	size_t offset = 0;
+        for (size_t i = FRAME_SIZE; i < FFT_SIZE; i++) {
+            windowedFrame[i] = 0.0f;
+        }
+        for (size_t i = 0; i < FFT_SIZE; i++) {
+            fftImag[i] = 0.0f;
+        }
 
+        bitReversePermutation(windowedFrame, fftImag, reversedBits, FFT_SIZE);
+        fftButterflies(windowedFrame, fftImag, twiddleReal, twiddleImag, FFT_SIZE);
+        computePowerSpectrum(windowedFrame, fftImag, powerSpectrum, SPECTRUM_SIZE);
+        applyMelFilterBank(powerSpectrum, melFilters, melWeights, melEnergies);
+        logCompress(melEnergies, MEL_FILTER_COUNT);
+        computeMFCC(melEnergies, dctLUT, mfcc);
 
-	// We now operate over frames of 480 entries of processedSamples[] at a time, and move forward by 320 entries to create overlapping frames
-	for (; offset + FRAME_SIZE <= totalSamples; offset += HOP_SIZE){
+        appendFeatureVector(mfcc);
+        framesSinceInference++;
 
-		// Pointer to beginning of frame
-		const float* frame = processedSamples + offset; 
+        if (featureCount == FEATURE_FRAME_COUNT &&
+            framesSinceInference >= kInferenceStepFrames &&
+            !inferenceBusy) {
+            framesSinceInference = 0;
+            inferenceBusy = true;
+            copyChronologicalFeatures(inferenceInput);
+            xTaskNotifyGive(inferenceTaskHandle);
+        }
+    }
 
-		// Apply hamming window
-		applyWindow(frame, hammingWindow, windowedFrame, FRAME_SIZE);
+    retainedSamples = totalSamples - offset;
+    memmove(processedSamples, processedSamples + offset, retainedSamples * sizeof(float));
 
-		// Zero pad up to FFT_SIZE
-		for (size_t i = FRAME_SIZE; i < FFT_SIZE; i++){
-			windowedFrame[i] = 0.0f;
-		}
-
-		// Initialize imaginary components
-		for (size_t i = 0; i < FFT_SIZE; i++){
-			fftImag[i] = 0.0f;
-		}
-
-		bitReversePermutation(windowedFrame, fftImag, reversedBits, FFT_SIZE);
-		fftButterflies(windowedFrame, fftImag, twiddleReal, twiddleImag, FFT_SIZE);
-    	computePowerSpectrum(windowedFrame, fftImag, powerSpectrum, SPECTRUM_SIZE);
-		applyMelFilterBank(powerSpectrum, melFilters, melWeights, melEnergies);
-		logCompress(melEnergies, MEL_FILTER_COUNT);
-		computeMFCC(melEnergies, dctLUT, mfcc);
-
-		appendFeatureVector(mfcc);
-	}
-
-	retainedSamples = totalSamples - offset;
-	memmove(processedSamples, processedSamples + offset, retainedSamples * sizeof(float));
-
-
-	uint32_t now = millis();
-
-	// Print DMA overflow statistics every 5 seconds
-	// Note that we may want to reset processedSamples and previousSample state if DMA overflow occurs, since 
-	// it indicates a discontinuity in the captured audio
-	if (now - lastOverflowPrint >= 500) {
-		microphone.printOverflowStats();
-
-		printFeatureStats();
-
-		lastOverflowPrint = now;
-	}
+    uint32_t now = millis();
+    if (now - lastStatsPrint >= 10000) {
+        microphone.printOverflowStats();
+        lastStatsPrint = now;
+    }
 }
