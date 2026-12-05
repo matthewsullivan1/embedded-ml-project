@@ -44,10 +44,16 @@ def predict_clip(
     input_tensor = mfcc[np.newaxis, ..., np.newaxis].astype(np.float32)
 
     input_idx = interpreter.get_input_details()[0]["index"]
-    output_idx = interpreter.get_output_details()[0]["index"]
     interpreter.set_tensor(input_idx, input_tensor)
     interpreter.invoke()
-    return interpreter.get_tensor(output_idx)[0]
+
+    # Support both single-output (4 probs) and dual-output (4 probs + 64-dim embedding) models
+    for detail in interpreter.get_output_details():
+        tensor = interpreter.get_tensor(detail["index"])
+        if tensor.ndim == 2 and tensor.shape[1] == 4:
+            return tensor[0]
+
+    return interpreter.get_tensor(interpreter.get_output_details()[0]["index"])[0]
 
 
 def format_prediction_line(

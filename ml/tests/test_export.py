@@ -35,7 +35,12 @@ def test_convert_and_verify_tflite(tmp_path):
     tflite_path = tmp_path / "model.tflite"
     tflite_path.write_bytes(tflite_bytes)
 
-    probs = verify_tflite(tflite_path, calibration[:1], expected_num_classes=4)
+    probs = verify_tflite(
+        tflite_path,
+        calibration[:1],
+        expected_num_classes=4,
+        expected_embedding_dim=64,
+    )
     assert probs.shape == (4,)
     assert np.all(np.isfinite(probs))
     assert abs(float(np.sum(probs)) - 1.0) < 1e-2

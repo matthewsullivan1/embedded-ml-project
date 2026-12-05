@@ -41,12 +41,12 @@ def build_model(
     x = _ds_conv_block(x, 128)
     x = _ds_conv_block(x, 128)
 
-    # Classification head
+    # Classification head (64-dim "embedding" layer is exported for on-device adaptation)
     x = layers.GlobalAveragePooling2D()(x)
     x = layers.Dropout(0.3)(x)
-    x = layers.Dense(64, activation="relu")(x)
+    x = layers.Dense(64, activation="relu", name="embedding")(x)
     x = layers.Dropout(0.2)(x)
-    outputs = layers.Dense(num_classes, activation="softmax")(x)
+    outputs = layers.Dense(num_classes, activation="softmax", name="probs")(x)
 
     model = keras.Model(inputs=inputs, outputs=outputs)
     model.compile(
