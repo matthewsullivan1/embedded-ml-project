@@ -61,11 +61,46 @@ and durations; after calibration each qualifying session has 10% influence on th
 recent mean. Feedback reports a numerical difference, not a statistical claim.
 Use comparable practice tasks when comparing sessions.
 
-The microphone loop is unchanged. The desktop example is outside `src/` so it is
+The microphone loop now polls Serial Monitor commands and marks active sessions
+invalid on capture errors. The desktop example is outside `src/` so it is
 not compiled into the ESP32 application. Next milestones are real event adapters,
-session start/stop controls, NVS persistence, and separate validated metrics for
+NVS persistence, and separate validated metrics for
 pace and repetitions. Pace, goals, variability, and automatic speaker recognition
 are not implemented in this starter.
+
+## Start and stop practice on the ESP32 (Mac)
+
+Upload from the Mac, then open Serial Monitor at 115200 baud. Send lowercase
+`start` or `stop` followed by Enter (LF, CR, and CRLF are supported). There is
+one current speaker, ID 1. These commands do not save anything to flash.
+
+`main.cpp` contains three pieces:
+
+- Session state holds the profile, metrics, active flag, and start time.
+- `pollSerialCommands()` buffers incoming characters without waiting for a line.
+  It processes at most 32 characters per audio iteration and rejects long lines.
+- `handleCommand()` starts the timer or finishes the session, evaluates feedback,
+  and attempts a profile update. A repeated start does not reset the timer, and
+  a repeated stop does not record another session.
+
+The filler detector is explicitly unavailable (`practiceSession.begin(false)`).
+Until a real detector is integrated, stop must print feedback unavailable and
+profile unchanged, even if you speak for more than 30 seconds. Do not change this
+flag to true without connecting a detector that covers the session.
+
+Hardware checklist (run on the Mac):
+
+1. Send `stop` before `start`: expect "No active practice session."
+2. Send `start`, wait several seconds, then `start` again: expect "already active".
+3. Send `stop`: duration should include the time since the FIRST start; feedback
+   should be unavailable and the profile unchanged.
+4. Send `stop` again: expect no active session.
+5. Send an unknown command: expect the command list. Send a line longer than
+   31 characters: expect a length error; the next normal command should work.
+6. Check that audio and feature statistics continue while using the commands.
+
+Command reading adds no wait for serial input; microphone reads still use the
+existing audio buffering behavior. Stats output may appear between responses.
 
 ## Run the logic checks
 
