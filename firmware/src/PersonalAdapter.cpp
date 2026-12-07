@@ -133,14 +133,63 @@ bool PersonalAdapter::begin(const char* profileId, uint32_t modelFingerprint) {
     return switchProfile(profileId);
 }
 
+void PersonalAdapter::clearReplayBuffer() {
+    memset(replayBuf_, 0, sizeof(replayBuf_));
+    memset(replayCount_, 0, sizeof(replayCount_));
+    memset(replayWriteIdx_, 0, sizeof(replayWriteIdx_));
+}
+
+void PersonalAdapter::addReplaySample(const CalibrationSample& sample) {
+    if (sample.label >= kNumClasses) {
+        return;
+    }
+    const size_t c = sample.label;
+    replayBuf_[c][replayWriteIdx_[c]] = sample;
+    replayWriteIdx_[c] = (replayWriteIdx_[c] + 1) % kReplayPerClass;
+    if (replayCount_[c] < kReplayPerClass) {
+        replayCount_[c]++;
+    }
+}
+
+void PersonalAdapter::seedReplayFromCalibration() {
+    clearReplayBuffer();
+    if (calBuffer_ == nullptr || calSampleCount_ == 0) {
+        return;
+    }
+    size_t seenPerClass[kNumClasses] = {};
+    for (size_t i = 0; i < calSampleCount_; i++) {
+        const CalibrationSample& s = calBuffer_[i];
+        if (s.label >= kNumClasses) {
+            continue;
+        }
+        // Take every other sample (8 samples -> 4 evenly spaced replay anchors per class)
+        if ((seenPerClass[s.label] % 2) == 0 && replayCount_[s.label] < kReplayPerClass) {
+            addReplaySample(s);
+        }
+        seenPerClass[s.label]++;
+    }
+}
+
+size_t PersonalAdapter::replayCount() const {
+    size_t total = 0;
+    for (size_t c = 0; c < kNumClasses; c++) {
+        total += replayCount_[c];
+    }
+    return total;
+}
+
 bool PersonalAdapter::switchProfile(const char* profileId) {
     calibrating_ = false;
     calLastFailed_ = false;
     calFailReason_ = "";
     freeCalibrationBuffer();
+    clearReplayBuffer();
     memset(&weights_, 0, sizeof(weights_));
     dirty_ = false;
     correctionCount_ = 0;
+    lastCorrectionLossBefore_ = 0.0f;
+    lastCorrectionLossAfter_ = 0.0f;
+    lastParamDeltaNorm_ = 0.0f;
     lastTrainMs_ = 0;
     lastLossBefore_ = 0.0f;
     lastLossAfter_ = 0.0f;
@@ -244,7 +293,11 @@ void PersonalAdapter::resetCalibration() {
     calLastFailed_ = false;
     calFailReason_ = "";
     correctionCount_ = 0;
+    lastCorrectionLossBefore_ = 0.0f;
+    lastCorrectionLossAfter_ = 0.0f;
+    lastParamDeltaNorm_ = 0.0f;
     freeCalibrationBuffer();
+    clearReplayBuffer();
     memset(&weights_, 0, sizeof(weights_));
     lastTrainMs_ = 0;
     lastLossBefore_ = 0.0f;
@@ -333,6 +386,10 @@ AdapterStatus PersonalAdapter::status() const {
     st.lastCalibrationFailed = calLastFailed_;
     st.lastFailReason = calFailReason_;
     st.correctionCount = correctionCount_;
+    st.lastCorrectionLossBefore = lastCorrectionLossBefore_;
+    st.lastCorrectionLossAfter = lastCorrectionLossAfter_;
+    st.lastParamDeltaNorm = lastParamDeltaNorm_;
+    st.replayCount = replayCount();
     st.dirty = dirty_;
     return st;
 }
@@ -516,6 +573,9 @@ bool PersonalAdapter::feedCalibrationStep(
             float lossAfter = 0.0f;
             uint32_t trainMs = 0;
             const bool trained = trainCandidateSGD(candidate, lossBefore, lossAfter, trainMs);
+            if (trained) {
+                seedReplayFromCalibration();
+            }
             freeCalibrationBuffer();
             calibrating_ = false;
 
@@ -562,6 +622,168 @@ bool PersonalAdapter::feedCalibrationStep(
         announceProgress();
     }
     return false;
+}
+
+bool PersonalAdapter::learnFromCorrection(
+    const float embedding[kEmbDim],
+    const float baseProbs[kNumClasses],
+    uint8_t correctLabel,
+    float learningRate,
+    float l2Decay,
+    size_t steps
+) {
+    if (correctLabel >= kNumClasses ||
+        !isValidInput(embedding, baseProbs) ||
+        !std::isfinite(learningRate) || learningRate <= 0.0f || learningRate > 1.0f ||
+        !std::isfinite(l2Decay) || l2Decay < 0.0f || l2Decay > 10.0f ||
+        steps == 0) {
+        return false;
+    }
+
+    CalibrationSample newSample{};
+    if (!l2Normalize(embedding, newSample.normEmb)) {
+        return false;
+    }
+    for (size_t c = 0; c < kNumClasses; c++) {
+        newSample.baseLogits[c] = logf(fmaxf(baseProbs[c], 1e-6f));
+    }
+    newSample.label = correctLabel;
+
+    // Operate on a candidate copy starting from current weights (never zeroes prior learning)
+    AdapterWeights candidate = weights_;
+    float gradW[kNumClasses][kEmbDim];
+    float gradB[kNumClasses];
+    float logits[kNumClasses];
+    float probs[kNumClasses];
+
+    auto evalSampleLoss = [&](const AdapterWeights& w, const CalibrationSample& s) -> float {
+        for (size_t c = 0; c < kNumClasses; c++) {
+            float dot = w.b[c];
+            for (size_t j = 0; j < kEmbDim; j++) {
+                dot += w.W[c][j] * s.normEmb[j];
+            }
+            logits[c] = s.baseLogits[c] + dot;
+        }
+        computeSoftmax(logits, probs);
+        return -logf(fmaxf(probs[s.label], 1e-7f));
+    };
+
+    const float lossBefore = evalSampleLoss(candidate, newSample);
+    if (!std::isfinite(lossBefore)) {
+        return false;
+    }
+
+    for (size_t step = 0; step < steps; step++) {
+        memset(gradW, 0, sizeof(gradW));
+        memset(gradB, 0, sizeof(gradB));
+        float totalWeight = 0.0f;
+
+        auto accumulateSample = [&](const CalibrationSample& s, float sampleWeight) {
+            for (size_t c = 0; c < kNumClasses; c++) {
+                float dot = candidate.b[c];
+                for (size_t j = 0; j < kEmbDim; j++) {
+                    dot += candidate.W[c][j] * s.normEmb[j];
+                }
+                logits[c] = s.baseLogits[c] + dot;
+            }
+            computeSoftmax(logits, probs);
+
+            // Compute all class errors from the same forward pass before modifying weights
+            for (size_t c = 0; c < kNumClasses; c++) {
+                const float target = (c == s.label) ? 1.0f : 0.0f;
+                const float err = (probs[c] - target) * sampleWeight;
+                gradB[c] += err;
+                for (size_t j = 0; j < kEmbDim; j++) {
+                    gradW[c][j] += err * s.normEmb[j];
+                }
+            }
+            totalWeight += sampleWeight;
+        };
+
+        accumulateSample(newSample, 1.0f);
+        for (size_t c = 0; c < kNumClasses; c++) {
+            for (size_t idx = 0; idx < replayCount_[c]; idx++) {
+                accumulateSample(replayBuf_[c][idx], kReplaySampleWeight);
+            }
+        }
+
+        const float invWeight = (totalWeight > 1e-6f) ? (1.0f / totalWeight) : 1.0f;
+
+        // Add L2 regularization and compute gradient norm for bounded step protection
+        float gradNormSq = 0.0f;
+        for (size_t c = 0; c < kNumClasses; c++) {
+            gradB[c] = gradB[c] * invWeight + l2Decay * candidate.b[c];
+            if (!std::isfinite(gradB[c])) {
+                return false;
+            }
+            gradNormSq += gradB[c] * gradB[c];
+            for (size_t j = 0; j < kEmbDim; j++) {
+                gradW[c][j] = gradW[c][j] * invWeight + l2Decay * candidate.W[c][j];
+                if (!std::isfinite(gradW[c][j])) {
+                    return false;
+                }
+                gradNormSq += gradW[c][j] * gradW[c][j];
+            }
+        }
+
+        float clipScale = 1.0f;
+        const float gradNorm = sqrtf(gradNormSq);
+        if (gradNorm > kMaxStepGradNorm) {
+            clipScale = kMaxStepGradNorm / gradNorm;
+        }
+
+        for (size_t c = 0; c < kNumClasses; c++) {
+            candidate.b[c] = clampWeight(
+                candidate.b[c] - learningRate * clipScale * gradB[c],
+                kMaxWeightAbs
+            );
+            for (size_t j = 0; j < kEmbDim; j++) {
+                candidate.W[c][j] = clampWeight(
+                    candidate.W[c][j] - learningRate * clipScale * gradW[c][j],
+                    kMaxWeightAbs
+                );
+            }
+        }
+    }
+
+    const float lossAfter = evalSampleLoss(candidate, newSample);
+    if (!std::isfinite(lossAfter) || !weightsValid(candidate)) {
+        return false;
+    }
+
+    float deltaSq = 0.0f;
+    for (size_t c = 0; c < kNumClasses; c++) {
+        const float db = candidate.b[c] - weights_.b[c];
+        deltaSq += db * db;
+        for (size_t j = 0; j < kEmbDim; j++) {
+            const float dw = candidate.W[c][j] - weights_.W[c][j];
+            deltaSq += dw * dw;
+        }
+    }
+
+    weights_ = candidate;
+    calibrated_ = true;
+    dirty_ = true;
+    correctionCount_++;
+    lastCorrectionLossBefore_ = lossBefore;
+    lastCorrectionLossAfter_ = lossAfter;
+    lastParamDeltaNorm_ = sqrtf(deltaSq);
+    addReplaySample(newSample);
+
+    if (Serial && Serial.availableForWrite() >= 160) {
+        Serial.printf(
+            "@JSON {\"type\":\"correction_applied\",\"profile\":\"%s\",\"label\":\"%s\","
+            "\"count\":%lu,\"loss_before\":%.4f,\"loss_after\":%.4f,\"delta_norm\":%.4f,\"replay\":%zu}\n",
+            profileId_,
+            ModelRunner::kClassNames[correctLabel],
+            static_cast<unsigned long>(correctionCount_),
+            lastCorrectionLossBefore_,
+            lastCorrectionLossAfter_,
+            lastParamDeltaNorm_,
+            replayCount()
+        );
+    }
+    return true;
 }
 
 void PersonalAdapter::adapt(

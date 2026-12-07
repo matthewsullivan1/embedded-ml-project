@@ -21,6 +21,10 @@ struct AdapterStatus {
     bool lastCalibrationFailed;
     const char* lastFailReason;
     uint32_t correctionCount;
+    float lastCorrectionLossBefore;
+    float lastCorrectionLossAfter;
+    float lastParamDeltaNorm;
+    size_t replayCount;
     bool dirty;
 };
 
@@ -48,6 +52,14 @@ public:
     static constexpr float kSgdLearningRate = 0.35f;
     static constexpr float kSgdL2Decay = 0.15f;
 
+    // Conservative continual-learning hyperparameters for confirmed user corrections
+    static constexpr float kIncrementalLearningRate = 0.01f;
+    static constexpr float kIncrementalL2Decay = 0.01f;
+    static constexpr size_t kIncrementalSteps = 3;
+    static constexpr float kReplaySampleWeight = 0.25f;
+    static constexpr float kMaxStepGradNorm = 2.0f;
+    static constexpr size_t kReplayPerClass = 4;
+
     bool begin(const char* profileId = "user1", uint32_t modelFingerprint = 0);
     bool switchProfile(const char* profileId);
     const char* profileId() const { return profileId_; }
@@ -59,11 +71,23 @@ public:
     bool isDirty() const { return dirty_; }
     size_t calibrationClassIndex() const { return calClassIdx_; }
     uint32_t correctionCount() const { return correctionCount_; }
+    size_t replayCount() const;
     AdapterStatus status() const;
 
     void startCalibration();
     void cancelCalibration();
     void resetCalibration();
+
+    // Incremental update from a confirmed user correction without zeroing prior weights.
+    // Marks weights dirty; caller flushes to flash via saveIfDirty().
+    bool learnFromCorrection(
+        const float embedding[kEmbDim],
+        const float baseProbs[kNumClasses],
+        uint8_t correctLabel,
+        float learningRate = kIncrementalLearningRate,
+        float l2Decay = kIncrementalL2Decay,
+        size_t steps = kIncrementalSteps
+    );
 
     bool saveIfDirty();
 
@@ -112,6 +136,14 @@ private:
     bool dirty_ = false;
     uint32_t modelFingerprint_ = 0;
     uint32_t correctionCount_ = 0;
+    float lastCorrectionLossBefore_ = 0.0f;
+    float lastCorrectionLossAfter_ = 0.0f;
+    float lastParamDeltaNorm_ = 0.0f;
+
+    // Bounded per-class replay buffer of verified samples to reduce catastrophic forgetting
+    CalibrationSample replayBuf_[kNumClasses][kReplayPerClass] = {};
+    size_t replayCount_[kNumClasses] = {};
+    size_t replayWriteIdx_[kNumClasses] = {};
 
     bool calibrating_ = false;
     bool calLastFailed_ = false;
@@ -147,6 +179,9 @@ private:
         float& outLossAfter,
         uint32_t& outTrainMs
     ) const;
+    void addReplaySample(const CalibrationSample& sample);
+    void clearReplayBuffer();
+    void seedReplayFromCalibration();
     void failCalibration(const char* reason);
     void freeCalibrationBuffer();
     bool saveToFlash();
