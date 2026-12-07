@@ -31,7 +31,7 @@ python3 ml/scripts/live_dashboard.py
 
 From the repository root, open http://127.0.0.1:8899/ in a browser. If automatic serial-port detection does not find your board, pass `--port /dev/cu.usbmodem101` (macOS; use your actual port), `--port /dev/ttyACM0` (Linux), or `--port COM3` (Windows). You can change the local HTTP port with `--http-port 8898`. Restart the Python server after editing `live_dashboard.py`; the separate HTML page is read when each browser page loads.
 
-The My Voice page shows current ESP32 hesitation risk and the four adaptation instructions. After choosing Adapt to My Voice, follow the live step and captured-sample count reported by the firmware. Risk is hidden during adaptation because regular inference telemetry pauses; it resumes afterward. These scores are current device readings, not a validated prediction of future fillers. Visual filler bubbles use the firmware's `filler_event` signal; a browser microphone is not used to detect fillers.
+The Live page shows current ESP32 hesitation risk above the stage. My Voice shows the four adaptation instructions. After choosing Adapt to My Voice, follow the live step and captured-sample count reported by the firmware. Risk is hidden during adaptation because regular inference telemetry pauses; it resumes afterward. These scores are current device readings, not a validated prediction of future fillers. Visual filler bubbles use the firmware's `filler_event` signal; a browser microphone is not used to detect fillers.
 
 For dashboard checks (Node.js is used only to syntax-check its inline JavaScript):
 

@@ -68,9 +68,11 @@ def test_only_firmware_filler_events_create_bubbles():
 
 def test_device_readouts_have_full_confidence_and_offline_state():
     html = HTML.read_text(encoding="utf-8")
+    live = html.split('<section id="page-voice"')[0]
+    voice = html.split('<section id="page-voice"')[1].split('<section id="page-practice"')[0]
     assert 'id="device-fluency"' in html
-    assert 'id="device-risk"' in html
-    assert 'id="voice-risk"' in html
+    assert 'id="device-risk"' in live.split('<div class="live">')[0], "Risk must be visible above the Live stage"
+    assert 'id="voice-risk"' not in voice, "My Voice should only contain adaptation guidance"
     for label in ("silence", "speech", "uh", "um"):
         assert f'id="confidence-{label}"' in html
         assert f'id="confidence-{label}-bar"' in html
