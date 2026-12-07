@@ -26,9 +26,11 @@ public:
 
     bool hasPreFillerHead() const { return hasPreFillerHead_; }
     size_t arenaUsedBytes() const;
+    uint32_t modelFingerprint() const { return modelFingerprint_; }
 
 private:
     bool initialized_ = false;
     bool hasPreFillerHead_ = false;
     size_t arenaUsed_ = 0;
+    uint32_t modelFingerprint_ = 0;
 };

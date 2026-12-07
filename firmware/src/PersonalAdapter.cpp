@@ -10,22 +10,85 @@
 namespace {
 constexpr const char* kNvsNamespace = "voice_adapt";
 constexpr const char* kCalPrompts[PersonalAdapter::kNumClasses] = {
-    "Stay QUIET until 8/8 fills...",
+    "Stay QUIET until 8/8 fills (voiced frames are skipped)...",
     "Talk NORMALLY (no fillers) until 8/8 fills...",
-    "Say 'UH' or 'EHH' repeatedly until 8/8 fills (silence is skipped)...",
-    "Say 'UM' or 'UMM' repeatedly until 8/8 fills (silence is skipped)..."
+    "Say vowel fillers ('UH'/'AH'/'EH'/'ER') repeatedly until 8/8 fills...",
+    "Say nasal fillers ('UM'/'UHM') repeatedly until 8/8 fills..."
 };
+
+float clampWeight(float v, float maxAbs) {
+    if (v > maxAbs) return maxAbs;
+    if (v < -maxAbs) return -maxAbs;
+    return v;
+}
 }  // namespace
 
-void PersonalAdapter::l2Normalize(const float in[kEmbDim], float out[kEmbDim]) {
+bool PersonalAdapter::isValidInput(
+    const float embedding[kEmbDim],
+    const float baseProbs[kNumClasses]
+) {
+    if (embedding == nullptr || baseProbs == nullptr) {
+        return false;
+    }
+    float embNormSq = 0.0f;
+    for (size_t i = 0; i < kEmbDim; i++) {
+        if (!std::isfinite(embedding[i])) {
+            return false;
+        }
+        embNormSq += embedding[i] * embedding[i];
+    }
+    if (!std::isfinite(embNormSq) || embNormSq <= 1e-12f) {
+        return false;
+    }
+
+    float probSum = 0.0f;
+    for (size_t c = 0; c < kNumClasses; c++) {
+        if (!std::isfinite(baseProbs[c]) || baseProbs[c] < 0.0f || baseProbs[c] > 1.001f) {
+            return false;
+        }
+        probSum += baseProbs[c];
+    }
+    return std::isfinite(probSum) && probSum > 1e-6f;
+}
+
+bool PersonalAdapter::weightsValid(const AdapterWeights& w) {
+    for (size_t c = 0; c < kNumClasses; c++) {
+        if (!std::isfinite(w.b[c]) || fabsf(w.b[c]) > kMaxWeightAbs) {
+            return false;
+        }
+        for (size_t j = 0; j < kEmbDim; j++) {
+            if (!std::isfinite(w.W[c][j]) || fabsf(w.W[c][j]) > kMaxWeightAbs) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool PersonalAdapter::l2Normalize(const float in[kEmbDim], float out[kEmbDim]) {
     float sumSq = 0.0f;
     for (size_t i = 0; i < kEmbDim; i++) {
+        if (!std::isfinite(in[i])) {
+            return false;
+        }
         sumSq += in[i] * in[i];
     }
-    const float invNorm = (sumSq > 1e-12f) ? (1.0f / sqrtf(sumSq)) : 0.0f;
+    if (!std::isfinite(sumSq) || sumSq <= 1e-12f) {
+        return false;
+    }
+    const float invNorm = 1.0f / sqrtf(sumSq);
     for (size_t i = 0; i < kEmbDim; i++) {
         out[i] = in[i] * invNorm;
     }
+    return true;
+}
+
+float PersonalAdapter::dotProduct(const float a[kEmbDim], const float b[kEmbDim]) {
+    float s = 0.0f;
+    for (size_t i = 0; i < kEmbDim; i++) {
+        s += a[i] * b[i];
+    }
+    return s;
 }
 
 void PersonalAdapter::computeSoftmax(
@@ -65,14 +128,19 @@ void PersonalAdapter::buildNvsKey(const char* profileId) {
     snprintf(nvsKey_, sizeof(nvsKey_), "sgd_%.10s", profileId_);
 }
 
-bool PersonalAdapter::begin(const char* profileId) {
+bool PersonalAdapter::begin(const char* profileId, uint32_t modelFingerprint) {
+    modelFingerprint_ = modelFingerprint;
     return switchProfile(profileId);
 }
 
 bool PersonalAdapter::switchProfile(const char* profileId) {
     calibrating_ = false;
+    calLastFailed_ = false;
+    calFailReason_ = "";
     freeCalibrationBuffer();
     memset(&weights_, 0, sizeof(weights_));
+    dirty_ = false;
+    correctionCount_ = 0;
     lastTrainMs_ = 0;
     lastLossBefore_ = 0.0f;
     lastLossAfter_ = 0.0f;
@@ -80,9 +148,17 @@ bool PersonalAdapter::switchProfile(const char* profileId) {
     buildNvsKey(profileId);
     calibrated_ = loadFromFlash();
     if (calibrated_) {
-        Serial.printf("PersonalAdapter [%s]: loaded saved SGD weights from NVS flash.\n", profileId_);
+        Serial.printf(
+            "PersonalAdapter [%s]: loaded saved SGD weights (fp=0x%08lx, corrections=%lu).\n",
+            profileId_,
+            static_cast<unsigned long>(modelFingerprint_),
+            static_cast<unsigned long>(correctionCount_)
+        );
     } else {
-        Serial.printf("PersonalAdapter [%s]: using general model (tap Adapt Voice to train).\n", profileId_);
+        Serial.printf(
+            "PersonalAdapter [%s]: using general model (tap Adapt Voice to train).\n",
+            profileId_
+        );
     }
     return true;
 }
@@ -92,29 +168,82 @@ bool PersonalAdapter::loadFromFlash() {
     if (!prefs.begin(kNvsNamespace, true)) {
         return false;
     }
-    const size_t expectedBytes = sizeof(weights_);
+    const size_t expectedBytes = sizeof(PersistedAdapterBlob);
     const size_t stored = prefs.getBytesLength(nvsKey_);
+    PersistedAdapterBlob blob{};
     bool ok = false;
     if (stored == expectedBytes) {
-        ok = (prefs.getBytes(nvsKey_, &weights_, expectedBytes) == expectedBytes);
+        ok = (prefs.getBytes(nvsKey_, &blob, expectedBytes) == expectedBytes);
     }
     prefs.end();
-    return ok;
+
+    if (!ok) {
+        return false;
+    }
+    if (blob.magic != kBlobMagic ||
+        blob.schemaVersion != kBlobSchemaVersion ||
+        blob.numClasses != kNumClasses ||
+        blob.embDim != kEmbDim ||
+        blob.modelFingerprint != modelFingerprint_ ||
+        !weightsValid(blob.weights)) {
+        Serial.printf(
+            "PersonalAdapter [%s]: ignoring incompatible saved weights (stored fp=0x%08lx, active fp=0x%08lx).\n",
+            profileId_,
+            static_cast<unsigned long>(blob.modelFingerprint),
+            static_cast<unsigned long>(modelFingerprint_)
+        );
+        return false;
+    }
+
+    weights_ = blob.weights;
+    correctionCount_ = blob.correctionCount;
+    return (blob.flags & 0x1u) != 0;
 }
 
-void PersonalAdapter::saveToFlash() {
+bool PersonalAdapter::saveToFlash() {
+    if (!weightsValid(weights_)) {
+        return false;
+    }
+    PersistedAdapterBlob blob{};
+    blob.magic = kBlobMagic;
+    blob.schemaVersion = kBlobSchemaVersion;
+    blob.numClasses = static_cast<uint16_t>(kNumClasses);
+    blob.embDim = static_cast<uint16_t>(kEmbDim);
+    blob.flags = calibrated_ ? 0x1u : 0x0u;
+    blob.modelFingerprint = modelFingerprint_;
+    blob.correctionCount = correctionCount_;
+    blob.weights = weights_;
+
     Preferences prefs;
     if (!prefs.begin(kNvsNamespace, false)) {
         Serial.println("PersonalAdapter: failed to open NVS flash for writing.");
-        return;
+        return false;
     }
-    prefs.putBytes(nvsKey_, &weights_, sizeof(weights_));
+    const size_t written = prefs.putBytes(nvsKey_, &blob, sizeof(blob));
     prefs.end();
+
+    if (written != sizeof(blob)) {
+        Serial.printf("PersonalAdapter [%s]: NVS write failed.\n", profileId_);
+        return false;
+    }
+    dirty_ = false;
+    return true;
+}
+
+bool PersonalAdapter::saveIfDirty() {
+    if (!dirty_) {
+        return true;
+    }
+    return saveToFlash();
 }
 
 void PersonalAdapter::resetCalibration() {
     calibrating_ = false;
     calibrated_ = false;
+    dirty_ = false;
+    calLastFailed_ = false;
+    calFailReason_ = "";
+    correctionCount_ = 0;
     freeCalibrationBuffer();
     memset(&weights_, 0, sizeof(weights_));
     lastTrainMs_ = 0;
@@ -129,18 +258,53 @@ void PersonalAdapter::resetCalibration() {
     Serial.printf("PersonalAdapter [%s]: cleared personal SGD weights.\n", profileId_);
 }
 
+void PersonalAdapter::cancelCalibration() {
+    if (!calibrating_) {
+        return;
+    }
+    freeCalibrationBuffer();
+    calibrating_ = false;
+    calLastFailed_ = true;
+    calFailReason_ = "cancelled";
+    Serial.printf("PersonalAdapter [%s]: calibration cancelled; previous profile preserved.\n", profileId_);
+}
+
+void PersonalAdapter::failCalibration(const char* reason) {
+    freeCalibrationBuffer();
+    calibrating_ = false;
+    calLastFailed_ = true;
+    calFailReason_ = reason ? reason : "failed";
+    if (Serial && Serial.availableForWrite() >= 140) {
+        Serial.printf(
+            "@JSON {\"type\":\"cal_failed\",\"reason\":\"%s\",\"class\":\"%s\","
+            "\"captured\":%zu,\"needed\":%zu,\"preserved\":%s}\n",
+            calFailReason_,
+            (calClassIdx_ < kNumClasses) ? ModelRunner::kClassNames[calClassIdx_] : "",
+            (calClassIdx_ < kNumClasses) ? calClassCounts_[calClassIdx_] : 0,
+            kTargetSamplesPerClass,
+            calibrated_ ? "true" : "false"
+        );
+    }
+}
+
 void PersonalAdapter::startCalibration() {
     freeCalibrationBuffer();
     calBuffer_ = new (std::nothrow) CalibrationSample[kMaxTotalSamples];
     if (calBuffer_ == nullptr) {
         Serial.println("PersonalAdapter: out of heap for calibration buffer.");
         calibrating_ = false;
+        calLastFailed_ = true;
+        calFailReason_ = "oom";
         return;
     }
 
     calibrating_ = true;
+    calLastFailed_ = false;
+    calFailReason_ = "";
     calClassIdx_ = 0;
     calElapsedSteps_ = 0;
+    stepsSinceLastAccept_ = kMinStepsBetweenSamples;
+    hasPrevClassSample_ = false;
     calSampleCount_ = 0;
     memset(calClassCounts_, 0, sizeof(calClassCounts_));
 
@@ -166,6 +330,10 @@ AdapterStatus PersonalAdapter::status() const {
     st.lastLossBefore = lastLossBefore_;
     st.lastLossAfter = lastLossAfter_;
     st.lastEpochs = kSgdEpochs;
+    st.lastCalibrationFailed = calLastFailed_;
+    st.lastFailReason = calFailReason_;
+    st.correctionCount = correctionCount_;
+    st.dirty = dirty_;
     return st;
 }
 
@@ -185,10 +353,20 @@ void PersonalAdapter::announceProgress() const {
     );
 }
 
-void PersonalAdapter::trainOnDeviceSGD() {
-    memset(&weights_, 0, sizeof(weights_));
-    if (calBuffer_ == nullptr || calSampleCount_ == 0) {
-        return;
+bool PersonalAdapter::trainCandidateSGD(
+    AdapterWeights& outCandidate,
+    float& outLossBefore,
+    float& outLossAfter,
+    uint32_t& outTrainMs
+) const {
+    memset(&outCandidate, 0, sizeof(outCandidate));
+    if (calBuffer_ == nullptr || calSampleCount_ < kMaxTotalSamples) {
+        return false;
+    }
+    for (size_t c = 0; c < kNumClasses; c++) {
+        if (calClassCounts_[c] < kTargetSamplesPerClass) {
+            return false;
+        }
     }
 
     const uint32_t startMs = millis();
@@ -212,9 +390,9 @@ void PersonalAdapter::trainOnDeviceSGD() {
 
             // Forward pass: residual logits = log(baseProbs) + W * normEmb + b
             for (size_t c = 0; c < kNumClasses; c++) {
-                float dot = weights_.b[c];
+                float dot = outCandidate.b[c];
                 for (size_t j = 0; j < kEmbDim; j++) {
-                    dot += weights_.W[c][j] * s.normEmb[j];
+                    dot += outCandidate.W[c][j] * s.normEmb[j];
                 }
                 logits[c] = s.baseLogits[c] + dot;
             }
@@ -236,27 +414,38 @@ void PersonalAdapter::trainOnDeviceSGD() {
 
         float regLoss = 0.0f;
         for (size_t c = 0; c < kNumClasses; c++) {
-            const float bVal = weights_.b[c];
+            const float bVal = outCandidate.b[c];
             regLoss += bVal * bVal;
-            weights_.b[c] = bVal - kSgdLearningRate * (gradB[c] + kSgdL2Decay * bVal);
+            outCandidate.b[c] = clampWeight(
+                bVal - kSgdLearningRate * (gradB[c] + kSgdL2Decay * bVal),
+                kMaxWeightAbs
+            );
             for (size_t j = 0; j < kEmbDim; j++) {
-                const float w = weights_.W[c][j];
+                const float w = outCandidate.W[c][j];
                 regLoss += w * w;
                 const float g = gradW[c][j] + kSgdL2Decay * w;
-                weights_.W[c][j] = w - kSgdLearningRate * g;
+                outCandidate.W[c][j] = clampWeight(w - kSgdLearningRate * g, kMaxWeightAbs);
             }
         }
 
         const float totalLoss = ceLoss * invN + 0.5f * kSgdL2Decay * regLoss;
+        if (!std::isfinite(totalLoss)) {
+            return false;
+        }
         if (epoch == 0) {
             initialLoss = totalLoss;
         }
         finalLoss = totalLoss;
     }
 
-    lastTrainMs_ = millis() - startMs;
-    lastLossBefore_ = initialLoss;
-    lastLossAfter_ = finalLoss;
+    if (!weightsValid(outCandidate)) {
+        return false;
+    }
+
+    outTrainMs = millis() - startMs;
+    outLossBefore = initialLoss;
+    outLossAfter = finalLoss;
+    return true;
 }
 
 bool PersonalAdapter::feedCalibrationStep(
@@ -268,51 +457,100 @@ bool PersonalAdapter::feedCalibrationStep(
     }
 
     calElapsedSteps_++;
+    stepsSinceLastAccept_++;
 
-    // Skip initial warmup steps so the user has ~1s to read the prompt
-    if (calElapsedSteps_ > kWarmupStepsPerClass) {
-        const bool isSilence = (baseProbs[0] >= 0.45f);
-        const bool accept = (calClassIdx_ == 0) ? true : !isSilence;
+    // Reject non-finite inputs without accepting them
+    if (calElapsedSteps_ > kWarmupStepsPerClass && isValidInput(embedding, baseProbs)) {
+        const bool isSilence = (baseProbs[0] >= kSilenceGateThresh);
+        // Silence class requires quiet frames; speech/filler classes require voiced frames
+        const bool gatePass = (calClassIdx_ == 0) ? isSilence : !isSilence;
 
-        if (accept && calSampleCount_ < kMaxTotalSamples) {
-            CalibrationSample& s = calBuffer_[calSampleCount_];
-            l2Normalize(embedding, s.normEmb);
-            for (size_t c = 0; c < kNumClasses; c++) {
-                s.baseLogits[c] = logf(fmaxf(baseProbs[c], 1e-6f));
+        if (gatePass &&
+            stepsSinceLastAccept_ >= kMinStepsBetweenSamples &&
+            calSampleCount_ < kMaxTotalSamples) {
+            float normEmb[kEmbDim];
+            if (l2Normalize(embedding, normEmb)) {
+                bool tooSimilar = false;
+                if (calClassIdx_ > 0 && hasPrevClassSample_ && stepsSinceLastAccept_ < 4) {
+                    const float cosSim = dotProduct(normEmb, prevClassEmb_);
+                    if (cosSim >= kDuplicateCosineThresh) {
+                        tooSimilar = true;
+                    }
+                }
+
+                if (!tooSimilar) {
+                    CalibrationSample& s = calBuffer_[calSampleCount_];
+                    memcpy(s.normEmb, normEmb, sizeof(s.normEmb));
+                    for (size_t c = 0; c < kNumClasses; c++) {
+                        s.baseLogits[c] = logf(fmaxf(baseProbs[c], 1e-6f));
+                    }
+                    s.label = static_cast<uint8_t>(calClassIdx_);
+                    calSampleCount_++;
+                    calClassCounts_[calClassIdx_]++;
+                    memcpy(prevClassEmb_, normEmb, sizeof(prevClassEmb_));
+                    hasPrevClassSample_ = true;
+                    stepsSinceLastAccept_ = 0;
+                    announceProgress();
+                }
             }
-            s.label = static_cast<uint8_t>(calClassIdx_);
-            calSampleCount_++;
-            calClassCounts_[calClassIdx_]++;
-            announceProgress();
         }
     }
 
-    const bool classDone =
-        (calClassCounts_[calClassIdx_] >= kTargetSamplesPerClass) ||
-        (calElapsedSteps_ >= kMaxStepsPerClass);
+    const bool classComplete = (calClassCounts_[calClassIdx_] >= kTargetSamplesPerClass);
+    const bool classTimedOut = (calElapsedSteps_ >= kMaxStepsPerClass);
 
-    if (classDone) {
+    if (!classComplete && classTimedOut) {
+        failCalibration("timeout_incomplete");
+        return false;
+    }
+
+    if (classComplete) {
         calClassIdx_++;
         calElapsedSteps_ = 0;
+        stepsSinceLastAccept_ = kMinStepsBetweenSamples;
+        hasPrevClassSample_ = false;
 
         if (calClassIdx_ >= kNumClasses) {
-            trainOnDeviceSGD();
+            AdapterWeights candidate{};
+            float lossBefore = 0.0f;
+            float lossAfter = 0.0f;
+            uint32_t trainMs = 0;
+            const bool trained = trainCandidateSGD(candidate, lossBefore, lossAfter, trainMs);
             freeCalibrationBuffer();
             calibrating_ = false;
+
+            if (!trained) {
+                calLastFailed_ = true;
+                calFailReason_ = "training_failed";
+                return false;
+            }
+
+            // Replace profile only after candidate training succeeds
+            weights_ = candidate;
             calibrated_ = true;
-            saveToFlash();
+            calLastFailed_ = false;
+            calFailReason_ = "";
+            correctionCount_ = 0;
+            lastTrainMs_ = trainMs;
+            lastLossBefore_ = lossBefore;
+            lastLossAfter_ = lossAfter;
+            dirty_ = true;
+
+            const bool saved = saveToFlash();
 
             if (Serial && Serial.availableForWrite() >= 180) {
                 Serial.printf(
-                    "\n=== ON-DEVICE SGD COMPLETE! %zu epochs in %lu ms | loss: %.3f -> %.3f | saved to flash ===\n\n",
+                    "\n=== ON-DEVICE SGD COMPLETE! %zu epochs in %lu ms | loss: %.3f -> %.3f | saved=%s ===\n\n",
                     kSgdEpochs,
                     static_cast<unsigned long>(lastTrainMs_),
                     lastLossBefore_,
-                    lastLossAfter_
+                    lastLossAfter_,
+                    saved ? "true" : "false"
                 );
                 Serial.printf(
-                    "@JSON {\"type\":\"cal_done\",\"calibrated\":true,\"epochs\":%zu,"
+                    "@JSON {\"type\":\"cal_done\",\"calibrated\":true,\"saved\":%s,\"epochs\":%zu,"
                     "\"train_ms\":%lu,\"loss_before\":%.4f,\"loss_after\":%.4f}\n",
+                    saved ? "true" : "false",
                     kSgdEpochs,
                     static_cast<unsigned long>(lastTrainMs_),
                     lastLossBefore_,
@@ -331,13 +569,16 @@ void PersonalAdapter::adapt(
     const float embedding[kEmbDim],
     float outProbs[kNumClasses]
 ) const {
-    if (!calibrated_) {
+    if (!calibrated_ || !isValidInput(embedding, baseProbs)) {
         memcpy(outProbs, baseProbs, kNumClasses * sizeof(float));
         return;
     }
 
     float normEmb[kEmbDim];
-    l2Normalize(embedding, normEmb);
+    if (!l2Normalize(embedding, normEmb)) {
+        memcpy(outProbs, baseProbs, kNumClasses * sizeof(float));
+        return;
+    }
 
     float logits[kNumClasses];
     for (size_t c = 0; c < kNumClasses; c++) {
