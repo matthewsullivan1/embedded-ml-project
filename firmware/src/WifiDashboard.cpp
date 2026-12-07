@@ -172,9 +172,14 @@ async function poll(){
     document.getElementById("nf").textContent=Math.round(d.noise);
     document.getElementById("ms").textContent=`${d.ms} ms / ${d.dma}`;
     H.push({l:d.label,c:Math.max(...d.probs),r:d.risk});if(H.length>M)H.shift();draw();
-  }catch(e){}
+  }catch(e){
+    document.getElementById("sp").textContent="Disconnected - retrying...";
+  }finally{
+    // Only one status request at a time, including while inference/SGD is busy.
+    setTimeout(poll,300);
+  }
 }
-setInterval(poll,300);
+poll();
 </script>
 </body>
 </html>)HTML";
@@ -209,7 +214,10 @@ void WifiDashboard::handleRoot() {
 }
 
 void WifiDashboard::handleStatus() {
-    g_server.send(200, "application/json", statusJson_);
+    // ESP32 flash and RAM share an address space. send_P avoids a temporary
+    // heap-allocated String copy of the JSON on every browser poll.
+    g_server.sendHeader("Cache-Control", "no-store");
+    g_server.send_P(200, "application/json", statusJson_);
 }
 
 void WifiDashboard::handleCmd() {

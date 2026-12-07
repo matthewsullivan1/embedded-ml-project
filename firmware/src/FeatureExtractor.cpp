@@ -34,19 +34,21 @@ void FeatureExtractor::process(const int16_t* samples, size_t count){
         return;
     }
 
-	preEmphasis(samples, processedSamples_ + retainedSamples_, count, previousSample_);
-
-    size_t totalSamples = retainedSamples_ + count;
     size_t offset = 0;
+    while (offset < count) {
+        const size_t space = FRAME_SIZE - retainedSamples_;
+        const size_t remaining = count - offset;
+        const size_t take = (remaining < space) ? remaining : space;
+        preEmphasis(samples + offset, processedSamples_ + retainedSamples_, take, previousSample_);
+        retainedSamples_ += take;
+        offset += take;
 
-    for ( ; offset + FRAME_SIZE <= totalSamples; offset += HOP_SIZE){
-
-        processFrame(processedSamples_ + offset);
+        if (retainedSamples_ == FRAME_SIZE) {
+            processFrame(processedSamples_);
+            retainedSamples_ = FRAME_SIZE - HOP_SIZE;
+            memmove(processedSamples_, processedSamples_ + HOP_SIZE, retainedSamples_ * sizeof(float));
+        }
     }
-
-    retainedSamples_ = totalSamples - offset;
-
-    memmove(processedSamples_, processedSamples_ + offset, retainedSamples_ * sizeof(float));
 }
 
 void FeatureExtractor::processFrame(const float* frame) {

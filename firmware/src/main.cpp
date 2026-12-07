@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <cmath>
 #include <cstring>
+#include <esp_heap_caps.h>
 
 #include "AudioConfig.h"
 #include "CoachingEngine.h"
@@ -51,6 +52,24 @@ static CoachSnapshot g_lastSnap{};
 static bool g_hasSnap = false;
 static const char* g_activeProfile = "user1";
 
+// Run from the inference task via serial command 'm', including during capture.
+// Internal heap excludes PSRAM so external memory cannot hide DMA/Wi-Fi pressure.
+static void printMemoryStats() {
+    constexpr uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    Serial.printf(
+        "RAM | internal free: %zu | minimum: %zu | largest block: %zu bytes\n",
+        heap_caps_get_free_size(caps),
+        heap_caps_get_minimum_free_size(caps),
+        heap_caps_get_largest_free_block(caps)
+    );
+    Serial.printf(
+        "RAM | arena: %zu / %zu | inference stack minimum free: %u bytes\n",
+        modelRunner.arenaUsedBytes(),
+        ModelRunner::kTensorArenaSize,
+        static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr))
+    );
+}
+
 static void switchSpeakerProfile(const char* profileId) {
     g_activeProfile = profileId;
     coachingEngine.begin(profileId);
@@ -85,6 +104,8 @@ static void dispatchCommand(char cmd) {
         Serial.println("SpeechCoach: cleared 1-minute speaking stats.");
     } else if ((cmd == 's' || cmd == 'S') && g_hasSnap) {
         speechCoach.printReport(g_lastSnap);
+    } else if (cmd == 'm' || cmd == 'M') {
+        printMemoryStats();
     }
 }
 
@@ -270,7 +291,7 @@ void setup() {
     speechCoach.reset();
     wifiDashboard.begin(dispatchCommand);
 
-    xTaskCreatePinnedToCore(
+    const BaseType_t taskCreated = xTaskCreatePinnedToCore(
         inferenceTask,
         "InferenceTask",
         10240,
@@ -279,6 +300,12 @@ void setup() {
         &inferenceTaskHandle,
         0
     );
+    if (taskCreated != pdPASS) {
+        Serial.println("Inference task allocation failed: insufficient heap.");
+        while (true) {
+            delay(1000);
+        }
+    }
 
     // Give the Core-1 audio capture loop higher priority than inference so DMA never overflows
     vTaskPrioritySet(nullptr, 3);
@@ -298,7 +325,7 @@ void setup() {
     }
 
     if (Serial && Serial.availableForWrite() >= 96) {
-        Serial.println("Listening live! Commands: [1/2/3] profile | [c] SGD voice | [p] 60s pace baseline | [r] reset | [s] report");
+        Serial.println("Listening live! Commands: [1/2/3] profile | [c] SGD voice | [p] 60s pace baseline | [r] reset | [s] report | [m] memory");
     }
 }
 
