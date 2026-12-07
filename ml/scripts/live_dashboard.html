@@ -12,7 +12,7 @@ button,input,select{font:inherit;color:inherit}h1,h2,h3,p{margin:0}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;letter-spacing:-.02em;padding:4px 8px}
 .logo i{width:28px;height:28px;border-radius:9px;background:radial-gradient(circle at 30% 25%,#fff 0 6%,var(--l1) 22%,var(--p2) 60%,var(--bg4));box-shadow:0 0 18px rgba(135,92,255,.7)}
 .nav{display:grid;gap:4px}
-.ni{display:flex;align-items:center;gap:12px;height:42px;padding:0 12px;border:0;border-radius:13px;background:none;color:var(--mute);font-weight:500;cursor:pointer;text-align:left;transition:.2s}
+.ni{display:flex;align-items:center;gap:12px;height:42px;padding:0 12px;border:0;border-radius:13px;background:none;color:var(--mute);font-weight:500;cursor:pointer;text-align:left}
 .ni:hover{color:#fff;background:rgba(189,165,255,.07)}
 .ni.on{color:#fff;background:linear-gradient(135deg,rgba(135,92,255,.55),rgba(111,66,255,.25));box-shadow:0 0 22px rgba(111,66,255,.4),inset 0 1px 0 rgba(217,204,255,.3)}
 svg.i{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -38,9 +38,9 @@ h1{font:600 30px/1.1 var(--f);letter-spacing:-.03em}.ph p{color:var(--mute);marg
 .tl,.tr{position:absolute;top:16px;z-index:2;font:500 12px var(--m);letter-spacing:.14em;color:var(--mute);text-transform:uppercase}.tl{left:18px;display:flex;gap:8px;align-items:center}.tl i{width:6px;height:6px;border-radius:50%;background:var(--p3);box-shadow:0 0 8px var(--p3)}.tr{right:18px;font-size:13px;color:var(--l2)}
 .hint{position:absolute;bottom:14px;left:0;right:0;text-align:center;font-size:12px;color:var(--mute);z-index:2;padding:0 16px}
 .ctl{grid-area:ctl;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sp{flex:1}
-.pbtn{position:relative;height:46px;padding:0 26px;border:1px solid rgba(217,204,255,.3);border-radius:14px;cursor:pointer;font-weight:600;background:linear-gradient(135deg,#7a4df5,#5f33dd);box-shadow:0 0 26px rgba(111,66,255,.55),inset 0 1px 0 rgba(255,255,255,.35);transition:.2s}
+.pbtn{position:relative;height:46px;padding:0 26px;border:1px solid rgba(217,204,255,.3);border-radius:14px;cursor:pointer;font-weight:600;background:linear-gradient(135deg,#7a4df5,#5f33dd);box-shadow:0 0 26px rgba(111,66,255,.55),inset 0 1px 0 rgba(255,255,255,.35);transition:transform 140ms cubic-bezier(.23,1,.32,1),background-color 140ms ease,color 140ms ease,filter 140ms ease}
 .pbtn:hover{filter:brightness(1.12)}.pbtn:active,.gbtn:active{transform:scale(.97)}.pbtn.sm{height:36px;padding:0 16px;font-size:13px;border-radius:11px}
-.gbtn{height:38px;padding:0 16px;border:0;border-radius:12px;background:rgba(189,165,255,.1);cursor:pointer;font-weight:500;font-size:13px;transition:.2s}.gbtn:hover:not(:disabled){background:rgba(189,165,255,.2)}.gbtn:disabled{opacity:.35;cursor:not-allowed}.gbtn[aria-pressed=true]{background:rgba(135,92,255,.4)}
+.gbtn{height:38px;padding:0 16px;border:0;border-radius:12px;background:rgba(189,165,255,.1);cursor:pointer;font-weight:500;font-size:13px;transition:transform 140ms cubic-bezier(.23,1,.32,1),background-color 140ms ease,color 140ms ease}.gbtn:hover:not(:disabled){background:rgba(189,165,255,.2)}.gbtn:disabled{opacity:.35;cursor:not-allowed}.gbtn[aria-pressed=true]{background:rgba(135,92,255,.4)}
 .ctl .gbtn{height:46px}
 .extra{grid-area:extra;display:grid;gap:12px}
 .rs{grid-area:side;display:flex;flex-direction:column;gap:14px}.rs .card{flex:none}
@@ -70,7 +70,7 @@ details.card{padding:0}details summary{list-style:none;cursor:pointer;padding:14
 .ex{display:flex;flex-direction:column;gap:8px;padding:18px}.ex p{color:var(--mute);font-size:13px;flex:1}.ex h3{font:600 17px var(--f);letter-spacing:-.015em}.ex svg.i{width:26px;height:26px;color:var(--p3)}
 .ex footer{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
 .ex.rec{background:linear-gradient(145deg,rgba(135,92,255,.85),rgba(70,38,150,.8));box-shadow:0 0 40px rgba(111,66,255,.4),inset 0 1px 0 rgba(255,255,255,.3)}.ex.rec svg.i,.ex.rec p{color:var(--l3)}.ex.rec .gbtn{background:rgba(255,255,255,.92);color:var(--bg4);font-weight:600}
-#toast{position:fixed;left:50%;bottom:26px;translate:-50% 20px;opacity:0;padding:10px 20px;border-radius:99px;background:#fff;color:var(--bg4);font-weight:500;font-size:13px;transition:.3s;z-index:90;pointer-events:none;max-width:90vw}#toast.show{opacity:1;translate:-50% 0}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.prog{position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:0;background:rgba(189,165,255,.1);z-index:2}.prog i{transition:width .5s linear;border-radius:0}.prof>span:last-child{min-width:0}.prof strong,.chip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip{max-width:170px}.gbtn.arm{background:rgba(248,35,37,.28)}.chip:hover{background:rgba(189,165,255,.18)}.chip.on:hover{background:rgba(135,92,255,.65)}.prof:hover{background:rgba(58,36,92,.85)}summary:hover{color:var(--l3)}@media(pointer:coarse){.btns .gbtn,.chip,.inp,.sel{min-height:44px}.ctl .gbtn,.pbtn{min-height:48px}}
+#toast{position:fixed;left:50%;bottom:26px;translate:-50% 20px;opacity:0;padding:10px 20px;border-radius:99px;background:#fff;color:var(--bg4);font-weight:500;font-size:13px;transition:opacity 180ms cubic-bezier(.23,1,.32,1),translate 180ms cubic-bezier(.23,1,.32,1);z-index:90;pointer-events:none;max-width:90vw}#toast.show{opacity:1;translate:-50% 0}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.prog{position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:0;background:rgba(189,165,255,.1);z-index:2}.prog i{transition:width .5s linear;border-radius:0}.prof>span:last-child{min-width:0}.prof strong,.chip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip{max-width:170px}.gbtn.arm{background:rgba(248,35,37,.28)}.chip:hover{background:rgba(189,165,255,.18)}.chip.on:hover{background:rgba(135,92,255,.65)}.prof:hover{background:rgba(58,36,92,.85)}summary:hover{color:var(--l3)}@media(pointer:coarse){.btns .gbtn,.chip,.inp,.sel{min-height:44px}.ctl .gbtn,.pbtn{min-height:48px}}
 /* AURA-style layer */
 :root{--serif:"Instrument Serif","Cormorant Garamond",Georgia,serif}
 body{padding:10px;background:radial-gradient(75% 55% at 15% -5%,rgba(111,66,255,.38),transparent 65%),radial-gradient(60% 50% at 100% 105%,rgba(176,86,255,.24),transparent 70%),#09050f}
@@ -140,7 +140,7 @@ details.card{background:linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,25
 .session-intro{display:grid;gap:6px;width:100%;font-size:14px;color:var(--l2)}
 .session-intro strong{color:#fff;font-weight:600}
 .connection-help{font-size:13px;color:var(--l2);padding:0 4px}
-.stage.is-offline{min-height:210px}
+.stage.is-offline{min-height:210px;display:grid;place-items:center}
 .stage.is-offline canvas,.stage.is-offline .tl,.stage.is-offline .tr,.stage.is-offline .prog,.stage.is-offline .hint{display:none}
 .offline-setup{display:none;position:relative;z-index:2;max-width:34ch;text-align:center;padding:24px;color:var(--l2);line-height:1.6}
 .offline-setup strong{display:block;color:#fff;font:400 28px/1.1 var(--serif);margin-bottom:10px}
@@ -149,22 +149,34 @@ details.card{background:linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,25
 details.card.confidence-details{padding:16px 18px}
 .confidence-details[open] summary{margin-bottom:12px}
 .cal-status{max-width:42ch;margin:0;text-align:center;font-size:13px;color:var(--l2)}
-.live-risk{display:flex;align-items:baseline;gap:12px;width:max-content;max-width:100%;margin-top:12px;padding:9px 14px;border-radius:14px;background:rgba(160,120,255,.16)}
-.live-risk .lb{color:var(--l2)}
-.live-risk strong{font:500 28px/1 var(--f);font-variant-numeric:tabular-nums;color:#fff}
+.risk-card[data-tone="low"]{background:rgba(55,128,96,.17);box-shadow:inset 0 0 0 1px rgba(126,220,168,.42)}
+.risk-card[data-tone="moderate"]{background:rgba(149,104,38,.18);box-shadow:inset 0 0 0 1px rgba(246,193,111,.5)}
+.risk-card[data-tone="elevated"]{background:rgba(154,78,38,.22);box-shadow:inset 0 0 0 1px rgba(255,161,112,.62)}
+.risk-card[data-tone="low"] strong{color:#a7e8c2}
+.risk-card[data-tone="moderate"] strong{color:#f7d59b}
+.risk-card[data-tone="elevated"] strong{color:#ffbc97}
+.risk-status-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ph .risk-status-row{margin-top:18px;max-width:none;width:100%}
+.risk-status-row .risk-card{display:grid;gap:7px;min-width:0;padding:17px 20px}
+.risk-status-row .risk-card strong{font:500 21px/1.2 var(--f)}
+.risk-status-row .risk-card .note{color:var(--l2)}
+@media(max-width:620px){.risk-status-row{grid-template-columns:repeat(2,minmax(0,1fr))}.risk-status-row .risk-card{padding:14px}.risk-status-row .risk-card:last-child{grid-column:1/-1}}
 .adapt-guide{width:100%;padding:14px 18px;text-align:left;border-radius:16px;background:rgba(255,255,255,.05)}
 .adapt-guide h3{font:600 14px var(--f);margin:0 0 10px}
 .adapt-guide ol{margin:0;padding-left:20px;color:var(--l2);font-size:13px;line-height:1.65}
 .cal-step{width:100%;padding:12px 16px;border-radius:12px;background:rgba(160,120,255,.16);font-size:14px;line-height:1.5;color:#fff}
-.live{flex:0 0 auto;grid-template-rows:minmax(280px,44vh) min-content min-content;align-content:start}
-.live.offline{grid-template-rows:210px min-content min-content}
+.live{grid-template-columns:minmax(0,2.1fr) minmax(320px,1fr);grid-template-rows:clamp(430px,60vh,680px) min-content min-content;grid-template-areas:"stage side" "ctl side" "extra side";align-content:start}
+.live.offline{grid-template-rows:clamp(360px,52vh,600px) min-content min-content}
 .live.offline .rs>.card:not(:first-child),.live.offline .rs>details{display:none}
 .live.offline:not(.has-session) .rs>.card:first-child .mg{display:none}
+.live .rs{display:flex;flex-direction:column;align-content:start}
+@media(max-width:1180px){.live,.live.offline{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "ctl" "side" "extra";grid-template-rows:none}.live .stage{min-height:clamp(360px,55vh,600px)}.live.offline .stage.is-offline{min-height:300px}.live .rs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.live .rs{grid-template-columns:1fr}.live .stage{min-height:clamp(250px,46vh,410px)}}
 .ctl{align-content:start}
 .ex .gbtn{min-height:44px}
 .pbtn:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
 .ctl .pbtn:active,.ctl .gbtn:active,.ex .gbtn:active{transform:scale(.97)}
-@media(max-width:860px){.live,.live.offline{grid-template-areas:"ctl" "stage" "side" "extra";grid-template-rows:none}.stage{min-height:280px}.ctl{align-items:stretch}.ctl .session-intro{flex-basis:100%}.ctl .sp{display:none}.ctl #infBtn{flex-basis:100%}}
+@media(max-width:860px){.live,.live.offline{grid-template-areas:"stage" "ctl" "side" "extra";grid-template-rows:none}.stage{min-height:280px}.ctl{align-items:stretch}.ctl .session-intro{flex-basis:100%}.ctl .sp{display:none}.ctl #infBtn{flex-basis:100%}}
 @media(max-width:380px){.stage{min-height:240px}.stage.is-offline{min-height:180px}.stage .hint{position:absolute;bottom:14px;left:0;right:0;margin:0;font-size:14px}.stage canvas{max-width:100%}}
 </style></head><body>
 <div class="app">
@@ -177,7 +189,8 @@ details.card.confidence-details{padding:16px 18px}
 <button id="prof" class="prof" aria-label="Active device profile" disabled><span class="av" id="av">—</span><span><strong id="pn"></strong><small>Device profile</small></span></button></div></aside>
 <main>
 <section id="page-live" class="page on">
-<header class="ph"><div><span class="hi" id="hi"></span><h1>Live Studio</h1><p>Listening for speech patterns in real time</p><div class="live-risk"><span class="lb">Hesitation risk</span><strong id="device-risk">—</strong><span class="lb">Current ESP32 score</span></div></div><span class="pill"><i></i><span id="modePill"></span></span></header>
+<header class="ph"><div><span class="hi" id="hi"></span><h1>Live Studio</h1><p>Listening for speech patterns in real time</p></div><span class="pill"><i></i><span id="modePill"></span></span>
+<div class="risk-status-row" aria-label="Speech feedback"><div class="card risk-card"><span class="lb">Speaking pace</span><strong id="paceLabel">Unavailable</strong><span class="note" id="paceNote">Waiting for measured pace</span></div><div class="card risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div><div class="card risk-card" id="feedbackCard" data-tone="unavailable"><span class="lb">On-screen feedback</span><strong id="feedbackLabel">No cue</strong><span class="note">Does not command device haptics</span></div></div></header>
 <div class="live">
 <div class="card stage is-offline" id="stage"><canvas id="cw" aria-hidden="true"></canvas><canvas id="cc" aria-hidden="true"></canvas><div class="bar prog" id="prog" hidden><i></i></div><div class="sr" id="sr" aria-live="polite"></div><span class="tl"><i></i><span id="src">Waiting for ESP32</span></span><span class="tr" id="stT">00:00</span><div class="hint" id="hint"></div><div class="offline-setup"><strong>Waiting for your device</strong><span>Connect the ESP32 over USB. If it is plugged in, close any serial monitor and restart the dashboard server.</span></div></div>
 <div class="ctl"><div class="session-intro"><strong id="sessionPrompt">Tell me about something you are looking forward to this week.</strong><span id="connectionHelp" class="connection-help" role="status">Connect the ESP32 over USB before starting a session.</span></div><button id="go" class="pbtn" aria-keyshortcuts="Space" title="Space" disabled>Start session</button><button id="end" class="gbtn" hidden>End session</button><span class="sp"></span><button id="infBtn" class="gbtn" aria-expanded="false" aria-controls="infP">Live inference</button></div>
@@ -262,12 +275,38 @@ E.sync(state)}
 function renderVoice(){const p=prof();$('#chips').innerHTML=`<span class="chip on">${esc(p.name)}</span>`;
 $('#av2').textContent=ini(p.name);$('#pName').value=p.name;$('#pLang').value=p.lang;$('#pGoal').value=p.goal;$('#pCom').value=p.com;
 $('#vB').textContent='—';$('#vL').textContent='—';$('#vT').textContent='5';$('#vS').textContent=state.sessions;$('#personalStatus').textContent=state.connected?(deviceAdapted?'Active':'General model'):'Waiting for device';$('#vMost').textContent=deviceCounts.uh+deviceCounts.um===0?'—':deviceCounts.uh>=deviceCounts.um?'uh':'um';$('#cal').disabled=!state.connected||calibrationState==='requested'||calibrationState==='progress';$('#calStep').textContent=calibrationState==='progress'?calibrationMessage:calibrationState==='requested'?'Waiting for the first instruction from the ESP32…':state.connected?'Press Adapt to My Voice to begin.':'Connect your ESP32 to begin.';$('#calStatus').textContent=calibrationState==='progress'?'Follow the current instruction until the ESP32 advances.':calibrationMessage||(state.connected?'Follow the four steps above to adapt your voice.':'Connect the ESP32 to adapt your voice.')}
+const displayState={trend:{value:'Unavailable',candidate:null,candidateAt:0,valueAt:0,lastSeen:0,samples:0},pace:{value:'Unavailable',candidate:null,candidateAt:0,valueAt:0,lastSeen:0,samples:0}};
+function settledStatus(slot,next,now,dwell=2500){
+ if(next===null){if(now-slot.lastSeen>=4500){slot.value='Unavailable';slot.valueAt=now;slot.candidate=null;slot.samples=0}return slot.value}
+ slot.lastSeen=now;
+ if(slot.candidate!==next){slot.candidate=next;slot.candidateAt=now;slot.samples=1}else slot.samples++;
+ if(slot.value!==next&&now-slot.candidateAt>=dwell&&slot.samples>=3&&now-slot.valueAt>=3000){slot.value=next;slot.valueAt=now}
+ return slot.value;
+}
+function clearSpeechStatus(){for(const slot of Object.values(displayState)){slot.value='Unavailable';slot.candidate=null;slot.lastSeen=0;slot.valueAt=0;slot.samples=0}}
 function renderTelemetry(){
  const d=state.connected&&calibrationState!=='progress'?deviceTelemetry:null;
  const score=(value,max)=>Number.isFinite(value)?Math.round(Math.max(0,Math.min(max,value))):null;
- const fluency=score(d?.fluency,100),risk=score(Number.isFinite(d?.risk)?d.risk*100:null,100);
+ const fluency=score(d?.fluency,100);
  $('#device-fluency').textContent=fluency===null?'—':String(fluency);
- $('#device-risk').textContent=risk===null?'—':risk+'%';
+ const now=Date.now();if(!d)clearSpeechStatus();
+ const validRisk=Number.isFinite(d?.risk)&&d.risk>=0&&d.risk<=1;
+ const speaking=d&&(d.label==='speech'||d.label==='uh'||d.label==='um');
+ let nextTrend=null;
+ if(validRisk&&speaking){
+   const r=d.risk,current=displayState.trend.value;
+   nextTrend=current==='Elevated'&&r>=.62?'Elevated':current==='Moderate'&&r>=.32&&r<.7?'Moderate':r>=.7?'Elevated':r>=.4?'Moderate':'Low';
+ }
+ const band=settledStatus(displayState.trend,nextTrend,now);
+ const tone={Low:'low',Moderate:'moderate',Elevated:'elevated'}[band]||'unavailable';
+ $('#trendCard').dataset.tone=tone;$('#trendLabel').textContent=band;
+ const feedback=band==='Elevated'?'Gentle cue':band==='Moderate'?'Subtle cue':'No cue';
+ $('#feedbackLabel').textContent=feedback;$('#feedbackCard').dataset.tone=feedback==='Gentle cue'?'elevated':feedback==='Subtle cue'?'moderate':band==='Low'?'low':'unavailable';
+ const measuredPace=Number.isFinite(d?.pace)&&d.pace>0&&speaking;
+ const nextPace=measuredPace?(d.pace_tip==='TOO FAST'?'Fast':d.pace_tip==='TOO SLOW'?'Slow':d.pace_tip==='OK'?'No pace cue':null):null;
+ const pace=settledStatus(displayState.pace,nextPace,now);
+ $('#paceLabel').textContent=pace;
+ $('#paceNote').textContent=pace==='Unavailable'?'Waiting for measured pace':pace==='No pace cue'?'No pace alert from ESP32':'Measured by ESP32';
  ['silence','speech','uh','um'].forEach((name,index)=>{
    const value=score(Number.isFinite(d?.probs?.[index])?d.probs[index]*100:null,100);
    const bar=$('#confidence-'+name+'-bar');
@@ -399,7 +438,7 @@ function deviceDisconnected(){
   state.connected = false;
   clearTimeout(calTimer);
   if(calibrationState==='requested'||calibrationState==='progress'){calibrationState='error';calibrationMessage='Device disconnected during adaptation. Reconnect and try again.'}
-  devicePace = null; deviceLevel = 0; deviceCounts = {uh:0,um:0}; deviceAdapted = false; deviceTelemetry = null;
+  devicePace = null; deviceLevel = 0; deviceCounts = {uh:0,um:0}; deviceAdapted = false; deviceTelemetry = null;clearSpeechStatus();
   if (state.live.running) { state.live.running = false; clearInterval(tH); addInf('ESP32 disconnected'); }
   E.clear(); renderShell(); renderLive(); renderTelemetry(); if (state.route === 'voice') renderVoice();
 }

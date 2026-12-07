@@ -71,7 +71,8 @@ def test_device_readouts_have_full_confidence_and_offline_state():
     live = html.split('<section id="page-voice"')[0]
     voice = html.split('<section id="page-voice"')[1].split('<section id="page-practice"')[0]
     assert 'id="device-fluency"' in html
-    assert 'id="device-risk"' in live.split('<div class="live">')[0], "Risk must be visible above the Live stage"
+    assert 'id="device-risk"' not in live, "The three status cards replace the percentage badge"
+    assert 'class="risk-status-row"' in live.split('<div class="live">')[0]
     assert 'id="voice-risk"' not in voice, "My Voice should only contain adaptation guidance"
     for label in ("silence", "speech", "uh", "um"):
         assert f'id="confidence-{label}"' in html
@@ -80,6 +81,19 @@ def test_device_readouts_have_full_confidence_and_offline_state():
     assert "d.probs" in html
     assert "renderTelemetry()" in html
     assert "deviceDisconnected()" in html
+    assert 'id="trendCard"' in live and 'id="feedbackCard"' in live
+    assert 'id="stage"' in live and 'id="cw"' in live and 'id="cc"' in live
+    for metric in ("paceLabel", "trendLabel", "feedbackLabel"):
+        assert f'id="{metric}"' in live
+    assert "$('#trendCard').dataset.tone=tone" in html
+    assert "settledStatus(displayState.trend,nextTrend,now)" in html
+    assert "now-slot.candidateAt>=dwell" in html
+    assert "slot.samples>=3" in html
+    assert "now-slot.lastSeen>=4500" in html
+    assert 'grid-template-areas:"stage side" "ctl side" "extra side"' in html
+    assert '@media(max-width:1180px)' in html
+    assert 'grid-template-areas:"stage" "ctl" "side" "extra"' in html
+    assert "$('#feedbackLabel').textContent=feedback" in html
 
 
 def test_live_controls_and_calibration_feedback_are_present():
