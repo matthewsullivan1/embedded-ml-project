@@ -8,6 +8,7 @@ from training.eval_adaptation import (
     step_incremental_residual_sgd,
     step_residual_prefiller,
 )
+from training.eval_step9 import compute_binary_metrics, compute_classification_metrics
 
 
 def test_residual_sgd_reduces_loss_and_corrects_speaker_shift():
@@ -112,3 +113,21 @@ def test_personal_prefiller_improves_prequential_brier_on_shifted_speaker():
             pers_briers.append((forecast - y) ** 2)
 
     assert float(np.mean(pers_briers)) < float(np.mean(base_briers))
+
+
+def test_step9_metrics_helpers():
+    y = np.array([1, 1, 0, 0], dtype=np.int32)
+    p = np.array([0.9, 0.6, 0.4, 0.1], dtype=np.float32)
+    m = compute_binary_metrics(y, p, threshold=0.5)
+    assert m["precision"] == 1.0
+    assert m["recall"] == 1.0
+    assert m["f1"] == 1.0
+    assert abs(m["pr_auc"] - 1.0) < 1e-6
+    assert m["brier"] < 0.10
+
+    y_cls = np.array([0, 1, 2, 3], dtype=np.int32)
+    probs = np.eye(4, dtype=np.float32)
+    cm = compute_classification_metrics(y_cls, probs)
+    assert cm["accuracy"] == 1.0
+    assert cm["filler_f1"] == 1.0
+    assert cm["fp_count"] == 0
