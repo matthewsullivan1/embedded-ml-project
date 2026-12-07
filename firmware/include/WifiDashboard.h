@@ -43,7 +43,7 @@ public:
     // Update calibration progress while PersonalAdapter is capturing samples
     void updateCalibration(const AdapterStatus& adapterStatus, const char* profileId);
 
-    // Service incoming HTTP requests (non-blocking, called on Core 0)
+    // Service synchronous HTTP requests on Core 0; slow clients can delay inference.
     void handleClient();
 
 private:

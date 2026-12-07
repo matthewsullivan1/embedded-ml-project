@@ -24,7 +24,8 @@ class FeatureExtractor{
         float previousSample_ = 0.0f;
         size_t retainedSamples_ = 0;
 
-        float processedSamples_[AudioConfig::CAPTURE_SIZE + AudioConfig::FRAME_SIZE - 1];
+        // Fill one frame incrementally; retain its overlap for the next hop.
+        float processedSamples_[AudioConfig::FRAME_SIZE];
 
         // Lookup tables
         float hammingWindow_[AudioConfig::FRAME_SIZE];
