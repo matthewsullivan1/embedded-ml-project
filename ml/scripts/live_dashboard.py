@@ -5,6 +5,8 @@ import queue
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import cast
 from urllib.parse import parse_qs, urlparse
 
 import serial
@@ -16,148 +18,193 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ESP32-S3 Adaptive Speaking Coach</title>
   <style>
-    :root {
-      --bg: #0f172a; --card: #1e293b; --border: #334155;
-      --fg: #f8fafc; --muted: #94a3b8;
-      --blue: #38bdf8; --green: #34d399; --amber: #fbbf24; --red: #f87171; --purple: #a78bfa;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
-    .row { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
-    .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-    h1 { margin: 0; font-size: 20px; }
-    h2 { margin: 0 0 12px 0; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
-    .btns { display: flex; flex-wrap: wrap; gap: 8px; }
-    button { border: 1px solid var(--border); background: #0f172a; color: var(--fg); padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; }
-    button.primary { background: var(--blue); color: #0f172a; border-color: var(--blue); }
-    button:hover { opacity: 0.9; }
-    .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-    .b-base { background: #334155; color: #e2e8f0; }
-    .b-adapt { background: #065f46; color: #6ee7b7; }
-    .big { font-size: 46px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
-    .bar-row { margin-bottom: 10px; }
-    .bar-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; font-family: ui-monospace, monospace; }
-    .track { height: 10px; background: #0f172a; border-radius: 999px; overflow: hidden; }
-    .fill { height: 100%; border-radius: 999px; transition: width 0.15s ease; }
-    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-    .stat { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
-    .stat-k { font-size: 11px; color: var(--muted); }
-    .stat-v { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-    #cal-banner { display: none; background: #1e3a8a; border: 1px solid var(--blue); border-radius: 12px; padding: 14px 18px; font-size: 15px; font-weight: 600; }
-    #alert-pill { font-size: 14px; font-weight: 700; padding: 6px 12px; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); display: inline-block; margin-top: 8px; }
-    canvas { width: 100%; height: 130px; display: block; background: #0f172a; border-radius: 10px; border: 1px solid var(--border); }
+    :root { --bg:#08050e; --panel:#170c29; --edge:#443466; --fg:#f0ebff; --muted:#bda5db; --purple:#875cff; --light:#d9ccff; --red:#ff889b; color-scheme:dark; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; font:14px/1.45 "Plus Jakarta Sans",system-ui,sans-serif; color:var(--fg); background:radial-gradient(60% 50% at 70% 0,rgba(111,66,255,.22),transparent 70%),#08050e; }
+    button { font:inherit; cursor:pointer; }
+    button:focus-visible { outline:2px solid var(--light); outline-offset:3px; }
+    .app { display:grid; grid-template-columns:224px minmax(0,1fr); min-height:100vh; }
+    .side { display:flex; flex-direction:column; padding:20px 14px; background:linear-gradient(#170c29,#08050e); border-right:1px solid #34244b; }
+    .logo { font-size:19px; font-weight:700; padding:4px 10px 28px; }
+    .logo i { display:inline-block; width:24px; height:24px; margin-right:10px; vertical-align:-6px; border-radius:9px; background:radial-gradient(circle at 30% 25%,white 0 5%,#a17bff 28%,#6f42ff 70%); box-shadow:0 0 18px #6f42ff; }
+    .nav { padding:12px; border-radius:13px; background:linear-gradient(135deg,#5636a0,#32205a); font-weight:600; }
+    .sidefoot { margin-top:auto; display:grid; gap:12px; }
+    .device,.profile { padding:12px; border-radius:13px; background:#21143a; }
+    .device { font:12px ui-monospace,monospace; color:var(--light); }
+    .device:before { content:""; display:inline-block; width:8px; height:8px; margin-right:9px; border-radius:50%; background:var(--red); }
+    .device.live:before { background:#8cf0c0; }
+    .profile small { display:block; color:var(--muted); }
+    main { min-width:0; max-width:1300px; width:100%; margin:auto; padding:28px; }
+    .heading { display:flex; justify-content:space-between; align-items:center; gap:14px; margin-bottom:20px; }
+    h1 { margin:0; font-size:30px; line-height:1.1; letter-spacing:-.03em; }
+    .heading p,.hint { color:var(--muted); margin:5px 0 0; }
+    .pill { padding:8px 13px; border-radius:30px; background:#312050; color:var(--light); white-space:nowrap; font:12px ui-monospace,monospace; }
+    .layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(270px,1fr); gap:16px; align-items:start; }
+    .left,.right { display:grid; gap:16px; min-width:0; }
+    .card { padding:20px; border-radius:22px; background:linear-gradient(160deg,rgba(45,27,74,.9),rgba(27,14,46,.94)); border:1px solid rgba(189,165,255,.12); box-shadow:0 14px 34px rgba(0,0,0,.25); }
+    .card h2 { margin:0 0 16px; font-size:16px; }
+    .stage { position:relative; min-height:390px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; overflow:hidden; background:radial-gradient(50% 50% at 50% 60%,rgba(111,66,255,.32),transparent 75%),#0b0714; }
+    .stage-label { position:absolute; top:20px; left:20px; font:12px ui-monospace,monospace; text-transform:uppercase; letter-spacing:.08em; color:var(--light); }
+    .stage strong { font-size:34px; text-transform:capitalize; }
+    .stage .hint { position:absolute; bottom:18px; text-align:center; padding:0 15px; }
+    .bubble-zone { position:relative; display:grid; place-items:center; height:62px; width:100%; }
+    .filler-bubbles { display:flex; justify-content:center; gap:8px; }
+    .filler-bubble { display:grid; place-items:center; width:48px; height:48px; border-radius:50%; background:#875cff; color:#fff; border:2px solid #d9ccff; box-shadow:0 10px 25px rgba(0,0,0,.35); font-size:17px; font-weight:700; }
+    .pop-label { position:absolute; color:var(--light); font-size:22px; font-weight:700; }
+    .pop-label[hidden] { display:none; }
+    .activity { display:flex; align-items:center; justify-content:center; gap:13px; height:150px; width:100%; }
+    .activity span { width:16%; max-width:65px; min-height:10px; height:10px; border-radius:35px; background:linear-gradient(180deg,#f0ebff,#875cff 30%,#4b2f97 75%,#bda5ff); box-shadow:0 0 22px rgba(135,92,255,.5); transition:height .25s; }
+    .metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+    .metric small { display:block; margin-bottom:4px; color:var(--muted); }
+    .metric strong { font-size:26px; font-variant-numeric:tabular-nums; }
+    .bar-row { display:grid; grid-template-columns:52px 1fr 45px; align-items:center; gap:10px; margin:12px 0; }
+    .bar-row small { color:var(--muted); }
+    .track { height:6px; border-radius:6px; background:#100719; overflow:hidden; }
+    .fill { display:block; width:0; height:100%; background:linear-gradient(90deg,#6f42ff,#bda5ff); transition:width .3s; }
+    .bar-row em { font:12px ui-monospace,monospace; font-style:normal; text-align:right; }
+    .note { color:var(--light); margin:10px 0 0; }
+    .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+    .btns button { padding:8px 12px; color:var(--fg); background:#30204e; border:1px solid var(--edge); border-radius:9px; }
+    .btns .primary { background:var(--purple); border-color:var(--purple); }
+    .btns button:disabled { opacity:.5; cursor:not-allowed; }
+    canvas { display:block; width:100%; height:130px; background:#100719; border-radius:10px; }
+    #cal-banner { display:none; margin-bottom:16px; border-color:var(--purple); }
+    .alert { margin:0; color:var(--light); }
+    @media(max-width:900px) { .app { grid-template-columns:1fr; } .side { flex-direction:row; align-items:center; gap:16px; padding:12px 16px; } .logo { padding:0; } .nav { display:none; } .sidefoot { margin-left:auto; display:flex; } .profile { display:none; } main { padding:18px; } .layout { grid-template-columns:1fr; } }
+    @media(max-width:530px) { .heading { align-items:flex-start; flex-direction:column; } .stage { min-height:430px; padding-top:42px; } .stage .hint { position:static; margin:0; } .filler-bubbles { gap:5px; } .filler-bubble { width:42px; height:42px; font-size:15px; } .metrics { gap:8px; } .metric strong { font-size:21px; } .side { gap:6px; } }
+    @media(prefers-reduced-motion:reduce) { .activity span,.fill { transition:none; } }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="card header">
-      <div>
-        <h1>ESP32-S3 Adaptive Speaking Coach</h1>
-        <div class="sub">
-          On-device DS-CNN + 64-dim voice adaptation + 60-second temporal coach |
-          <span id="profile-badge" class="badge b-base">GENERAL MODEL</span>
-          <span id="speed-text" style="margin-left:8px;">Waiting for board...</span>
+  <div class="app">
+    <aside class="side" aria-label="Dashboard">
+      <div class="logo"><i aria-hidden="true"></i>Fluent</div>
+      <div class="nav" aria-current="page">Live</div>
+      <div class="sidefoot">
+        <div id="device" class="device" role="status">DEVICE OFFLINE</div>
+        <div class="profile"><strong id="profile-side">—</strong><small>Active device profile</small></div>
+      </div>
+    </aside>
+    <main>
+      <header class="heading"><div><h1>Live Studio</h1><p>Listening for speech patterns in real time</p></div><span class="pill" id="mode">WAITING FOR DEVICE</span></header>
+      <div id="cal-banner" class="card" role="status"></div>
+      <div class="layout">
+        <div class="left">
+          <section class="card stage" aria-label="Live detection">
+            <span class="stage-label">Detected class · device model</span>
+            <div class="activity" aria-label="Class confidence, not a microphone waveform"><span id="a0"></span><span id="a1"></span><span id="a2"></span><span id="a3"></span></div>
+            <div class="bubble-zone"><div id="filler-bubbles" class="filler-bubbles" aria-label="Detected filler words"></div><span id="pop-label" class="pop-label" role="status" hidden>Pop! Five fillers detected</span></div>
+            <strong id="detected">Waiting for device</strong>
+            <p class="hint">Bars show model confidence for silence, speech, uh, and um. No raw audio leaves the device.</p>
+          </section>
+          <section class="card" aria-label="Speech metrics"><h2>Speaking metrics</h2>
+            <div class="metrics">
+              <div class="metric"><small>Pace</small><strong id="pace">—</strong></div>
+              <div class="metric"><small>Fillers / min</small><strong id="fpm">—</strong></div>
+              <div class="metric"><small>Fluency / 100</small><strong id="fluency">—</strong></div>
+              <div class="metric"><small>Inference latency</small><strong id="latency">—</strong></div>
+            </div>
+          </section>
+          <section class="card"><h2>Delivery signals</h2>
+            <div class="metrics"><div class="metric"><small>Hesitation risk</small><strong id="risk">—</strong></div><div class="metric"><small>Expressiveness / 100</small><strong id="express">—</strong></div></div>
+            <p class="note">Delivery style: <span id="style">—</span></p>
+            <p class="hint">Recent detections; line shows hesitation risk.</p>
+            <canvas id="timeline" width="640" height="130" role="img" aria-label="Recent detected classes and hesitation risk"></canvas>
+          </section>
+        </div>
+        <div class="right">
+          <section class="card"><h2>Current detection</h2>
+            <div class="bar-row"><small>silence</small><div class="track"><i class="fill" id="b0"></i></div><em id="p0">—</em></div>
+            <div class="bar-row"><small>speech</small><div class="track"><i class="fill" id="b1"></i></div><em id="p1">—</em></div>
+            <div class="bar-row"><small>uh</small><div class="track"><i class="fill" id="b2"></i></div><em id="p2">—</em></div>
+            <div class="bar-row"><small>um</small><div class="track"><i class="fill" id="b3"></i></div><em id="p3">—</em></div>
+          </section>
+          <section class="card"><h2>Detected patterns</h2>
+            <div class="metrics">
+              <div class="metric"><small>Uh</small><strong id="uh">—</strong></div><div class="metric"><small>Um</small><strong id="um">—</strong></div>
+              <div class="metric"><small>Long pauses</small><strong id="pauses">—</strong></div><div class="metric"><small>Early warnings</small><strong id="warns">—</strong></div>
+            </div>
+          </section>
+          <section class="card"><h2>Personal profile</h2><div class="metric"><small>Active ESP32 profile</small><strong id="profile">—</strong></div>
+            <p class="note" id="pace-tip">Pace guidance appears when the device reports it.</p>
+            <p class="hint">Saved baseline is not included in the USB telemetry stream.</p>
+            <div class="btns"><button type="button" class="primary" data-command="c" disabled>Adapt to My Voice</button><button type="button" data-command="r" disabled>Reset Voice</button><button type="button" data-command="x" disabled>Reset 1-Min Stats</button></div>
+          </section>
+          <p class="alert" id="alert" aria-live="polite">Connect the ESP32 over USB to see live readings.</p>
         </div>
       </div>
-      <div class="btns">
-        <button class="primary" onclick="sendCmd('c')">Adapt to My Voice</button>
-        <button onclick="sendCmd('r')">Reset Voice</button>
-        <button onclick="sendCmd('x')">Reset 1-Min Stats</button>
-      </div>
-    </div>
-
-    <div id="cal-banner"></div>
-
-    <div class="row">
-      <div class="card">
-        <h2>Fluency rating (last 60s)</h2>
-        <div class="sub" style="margin-top:-6px; margin-bottom:10px;">Starts at 100. Drops when you say um/uh, freeze mid-sentence, or sound flat.</div>
-        <div style="display:flex; align-items:baseline; gap:12px;">
-          <div id="fluency-num" class="big">100</div>
-          <div style="color:var(--muted); font-size:16px;">/ 100</div>
-          <span id="style-badge" class="badge b-base" style="margin-left:auto;">READY</span>
-        </div>
-        <div id="alert-pill">Listening...</div>
-        <div class="bar-row" style="margin-top:16px;">
-          <div class="bar-head"><span>Early hesitation risk (stalling / dragging vowels)</span><span id="risk-pct">0%</span></div>
-          <div class="track"><div id="risk-bar" class="fill" style="width:0%; background:var(--amber);"></div></div>
-        </div>
-        <div class="bar-row" style="margin-bottom:0;">
-          <div class="bar-head"><span>Expressiveness (0=monotone robot, 100=lively)</span><span id="expr-pct">--</span></div>
-          <div class="track"><div id="expr-bar" class="fill" style="width:0%; background:var(--purple);"></div></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Live 1-second probabilities</h2>
-        <div class="bar-row"><div class="bar-head"><span>silence</span><span id="p0">0%</span></div><div class="track"><div id="b0" class="fill" style="width:0%; background:#64748b;"></div></div></div>
-        <div class="bar-row"><div class="bar-head"><span>speech</span><span id="p1">0%</span></div><div class="track"><div id="b1" class="fill" style="width:0%; background:var(--blue);"></div></div></div>
-        <div class="bar-row"><div class="bar-head"><span>uh</span><span id="p2">0%</span></div><div class="track"><div id="b2" class="fill" style="width:0%; background:var(--amber);"></div></div></div>
-        <div class="bar-row"><div class="bar-head"><span>um</span><span id="p3">0%</span></div><div class="track"><div id="b3" class="fill" style="width:0%; background:var(--red);"></div></div></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>60-second delivery summary</h2>
-      <div class="stats">
-        <div class="stat"><div class="stat-k">Fillers / min</div><div id="s-fpm" class="stat-v">0.0</div></div>
-        <div class="stat"><div class="stat-k">"Uh" count</div><div id="s-uh" class="stat-v">0</div></div>
-        <div class="stat"><div class="stat-k">"Um" count</div><div id="s-um" class="stat-v">0</div></div>
-        <div class="stat"><div class="stat-k">Awkward pauses (>=2s)</div><div id="s-pauses" class="stat-v">0</div></div>
-        <div class="stat"><div class="stat-k">Early warnings</div><div id="s-warns" class="stat-v">0</div></div>
-        <div class="stat"><div class="stat-k">Chip inference</div><div id="s-ms" class="stat-v">-- ms</div></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Live 60-second timeline (bars = detected class, yellow line = hesitation risk)</h2>
-      <canvas id="timeline" width="1020" height="130"></canvas>
-    </div>
+    </main>
   </div>
 
   <script>
     const history = [];
     const MAX_PTS = 200;
-    const COLORS = { silence: "#475569", speech: "#38bdf8", uh: "#fbbf24", um: "#f87171" };
-
-    function sendCmd(c) {
-      fetch("/cmd?c=" + encodeURIComponent(c), { method: "POST" });
-    }
-
+    const COLORS = { silence:"#5d4a7e", speech:"#875cff", uh:"#d9ccff", um:"#ff889b" };
     function drawTimeline() {
-      const canvas = document.getElementById("timeline");
-      const ctx = canvas.getContext("2d");
-      const w = canvas.width, h = canvas.height;
+      const canvas = $("timeline"), ctx = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
       ctx.clearRect(0, 0, w, h);
-      if (!history.length) return;
-
-      const stepW = w / MAX_PTS;
+      const step = w / MAX_PTS;
       history.forEach((pt, i) => {
-        const x = i * stepW;
-        const barH = Math.max(8, pt.conf * (h - 24));
-        ctx.fillStyle = COLORS[pt.label] || "#64748b";
-        ctx.fillRect(x, h - barH, Math.max(1, stepW - 1), barH);
+        const height = Math.max(8, pt.conf * (h - 24));
+        ctx.fillStyle = COLORS[pt.label] || "#5d4a7e";
+        ctx.fillRect(i * step, h - height, Math.max(1, step - 1), height);
       });
-
-      // Overlay hesitation risk curve
-      ctx.beginPath();
-      ctx.strokeStyle = "#fde047";
-      ctx.lineWidth = 2;
+      if (!history.length) return;
+      ctx.beginPath(); ctx.strokeStyle = "#d9ccff"; ctx.lineWidth = 2;
       history.forEach((pt, i) => {
-        const x = i * stepW + stepW / 2;
-        const y = h - 8 - pt.risk * (h - 20);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        const x = i * step + step / 2, y = h - 8 - pt.risk * (h - 20);
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
       });
       ctx.stroke();
     }
-
     const es = new EventSource("/events");
+    const $ = (id) => document.getElementById(id);
+    const bubbles = $("filler-bubbles");
+    let lastReading = 0;
+    let popTimer;
+    let labelTimer;
+    function popBubbles() {
+      clearTimeout(popTimer);
+      bubbles.replaceChildren();
+      $("pop-label").hidden = false;
+      clearTimeout(labelTimer);
+      labelTimer = setTimeout(() => { $("pop-label").hidden = true; }, 1000);
+    }
+    document.querySelectorAll("[data-command]").forEach(button => button.addEventListener("click", async () => {
+      const command = button.dataset.command;
+      if (command !== "c" && !confirm(command === "r" ? "Erase the saved voice adaptation on the ESP32?" : "Clear the current 1-minute stats?")) return;
+      try {
+        const response = await fetch("/cmd?c=" + command, { method:"POST" });
+        if (!response.ok) throw new Error("Device command failed");
+      } catch { $("alert").textContent = "Could not send command to the ESP32."; }
+    }));
+    function disconnected() {
+      $("device").classList.remove("live");
+      $("device").textContent = "DEVICE OFFLINE";
+      $("mode").textContent = "WAITING FOR DEVICE";
+      $("detected").textContent = "Waiting for device";
+      $("alert").textContent = "Connect the ESP32 over USB to see live readings.";
+      ["pace", "fpm", "fluency", "latency", "uh", "um", "pauses", "warns", "profile", "profile-side", "risk", "express", "style"].forEach(id => $(id).textContent = "—");
+      $("pace-tip").textContent = "Pace guidance appears when the device reports it.";
+      for (let i = 0; i < 4; i++) { $("p" + i).textContent = "—"; $("b" + i).style.width = "0"; $("a" + i).style.height = "10px"; }
+      history.length = 0;
+      drawTimeline();
+      $("cal-banner").style.display = "none";
+      clearTimeout(popTimer);
+      clearTimeout(labelTimer);
+      bubbles.replaceChildren();
+      $("pop-label").hidden = true;
+      document.querySelectorAll("[data-command]").forEach(button => button.disabled = true);
+    }
+    setInterval(() => { if (Date.now() - lastReading > 4000) disconnected(); }, 1000);
+    es.onerror = disconnected;
     es.onmessage = (e) => {
-      const d = JSON.parse(e.data);
-      const banner = document.getElementById("cal-banner");
+      let d;
+      try { d = JSON.parse(e.data); } catch { return; }
+      lastReading = Date.now();
+      $("device").classList.add("live");
+      $("device").textContent = "DEVICE CONNECTED";
+      const banner = $("cal-banner");
 
       if (d.type === "cal") {
         banner.style.display = "block";
@@ -175,59 +222,38 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         setTimeout(() => { banner.style.display = "none"; }, 6000);
         return;
       }
-      if (d.type !== "step") return;
-
-      const badge = document.getElementById("profile-badge");
-      badge.textContent = d.adapted ? "PERSONAL VOICE ADAPTED" : "GENERAL MODEL";
-      badge.className = "badge " + (d.adapted ? "b-adapt" : "b-base");
-
-      document.getElementById("speed-text").textContent = `${d.ms} ms on ESP32-S3`;
-      document.getElementById("fluency-num").textContent = Math.round(d.fluency);
-      document.getElementById("style-badge").textContent = d.style;
-
-      const riskPct = Math.round(d.risk * 100);
-      document.getElementById("risk-pct").textContent = riskPct + "%";
-      document.getElementById("risk-bar").style.width = riskPct + "%";
-
-      const exprPct = Math.round(d.express);
-      document.getElementById("expr-pct").textContent = exprPct + " / 100";
-      document.getElementById("expr-bar").style.width = exprPct + "%";
-
-      d.probs.forEach((p, idx) => {
-        const pct = Math.round(p * 100);
-        document.getElementById("p" + idx).textContent = pct + "%";
-        document.getElementById("b" + idx).style.width = pct + "%";
-      });
-
-      const pill = document.getElementById("alert-pill");
-      if (d.filler_event) {
-        pill.textContent = `FILLER DETECTED: "${d.label.toUpperCase()}"`;
-        pill.style.borderColor = "var(--red)";
-        pill.style.color = "var(--red)";
-      } else if (d.early_warn) {
-        pill.textContent = "EARLY WARNING: Slow down & pause cleanly";
-        pill.style.borderColor = "var(--amber)";
-        pill.style.color = "var(--amber)";
-      } else if (d.long_pause) {
-        pill.textContent = "LONG PAUSE (>= 2.0s)";
-        pill.style.borderColor = "var(--purple)";
-        pill.style.color = "var(--purple)";
-      } else {
-        pill.textContent = `Listening: ${d.label}`;
-        pill.style.borderColor = "var(--border)";
-        pill.style.color = "var(--fg)";
+      if (d.type !== "step" || !Array.isArray(d.probs) || d.probs.length !== 4) return;
+      if (d.filler_event && (d.label === "uh" || d.label === "um")) {
+        if (bubbles.children.length === 5) popBubbles();
+        const bubble = document.createElement("span");
+        bubble.className = "filler-bubble";
+        bubble.textContent = d.label;
+        bubbles.append(bubble);
+        if (bubbles.children.length === 5) popTimer = setTimeout(popBubbles, 650);
       }
-
-      document.getElementById("s-fpm").textContent = d.fpm.toFixed(1);
-      document.getElementById("s-uh").textContent = d.uh;
-      document.getElementById("s-um").textContent = d.um;
-      document.getElementById("s-pauses").textContent = d.pauses;
-      document.getElementById("s-warns").textContent = d.warns;
-      document.getElementById("s-ms").textContent = d.ms + " ms";
-
-      history.push({ label: d.label, conf: Math.max(...d.probs), risk: d.risk });
+      document.querySelectorAll("[data-command]").forEach(button => button.disabled = false);
+      $("mode").textContent = d.adapted ? "PERSONAL VOICE" : "GENERAL MODEL";
+      $("profile").textContent = $("profile-side").textContent = d.profile || "—";
+      $("detected").textContent = d.label || "—";
+      $("pace").textContent = Number.isFinite(d.pace) ? d.pace.toFixed(2) + " syll/s" : "—";
+      $("pace-tip").textContent = d.pace_tip || "No pace guidance available.";
+      $("fpm").textContent = Number.isFinite(d.fpm) ? d.fpm.toFixed(1) : "—";
+      $("fluency").textContent = Number.isFinite(d.fluency) ? Math.round(d.fluency) : "—";
+      $("latency").textContent = Number.isFinite(d.ms) ? d.ms + " ms" : "—";
+      $("risk").textContent = Number.isFinite(d.risk) ? Math.round(d.risk * 100) + "%" : "—";
+      $("express").textContent = Number.isFinite(d.express) ? Math.round(d.express) : "—";
+      $("style").textContent = d.style || "—";
+      ["uh", "um", "pauses", "warns"].forEach(id => $(id).textContent = d[id] ?? "—");
+      d.probs.forEach((p, i) => {
+        const pct = Number.isFinite(p) ? Math.max(0, Math.min(100, Math.round(p * 100))) : 0;
+        $("p" + i).textContent = Number.isFinite(p) ? pct + "%" : "—";
+        $("b" + i).style.width = pct + "%";
+        $("a" + i).style.height = Math.max(10, pct * 1.4) + "px";
+      });
+      history.push({ label:d.label, conf:Math.max(...d.probs), risk:Number.isFinite(d.risk) ? d.risk : 0 });
       if (history.length > MAX_PTS) history.shift();
       drawTimeline();
+      $("alert").textContent = d.filler_event ? `Filler detected: ${d.label}` : d.early_warn ? "Early hesitation warning" : d.long_pause ? "Long pause detected" : `Listening: ${d.label}`;
     };
   </script>
 </body>
@@ -311,7 +337,7 @@ def make_handler(hub: SerialHub):
         def do_GET(self):
             parsed = urlparse(self.path)
             if parsed.path == "/":
-                body = DASHBOARD_HTML.encode("utf-8")
+                body = Path(__file__).with_name("live_dashboard.html").read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -339,6 +365,11 @@ def make_handler(hub: SerialHub):
         def do_POST(self):
             parsed = urlparse(self.path)
             if parsed.path == "/cmd":
+                port = cast(ThreadingHTTPServer, self.server).server_port
+                allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+                if self.headers.get("Origin") not in allowed_origins:
+                    self.send_error(403, "Same-origin dashboard request required")
+                    return
                 params = parse_qs(parsed.query)
                 ch = params.get("c", [""])[0]
                 hub.send_command(ch)
