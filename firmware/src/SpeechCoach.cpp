@@ -20,6 +20,7 @@ void SpeechCoach::reset() {
     fillerCooldownSteps_ = 0;
     fillerStreak_ = 0;
     earlyWarnCooldownSteps_ = 0;
+    highRiskStreak_ = 0;
     prevFillerSoftProb_ = 0.0f;
     smoothedRisk_ = 0.0f;
     smoothedExpress_ = 55.0f;
@@ -56,7 +57,8 @@ CoachSnapshot SpeechCoach::update(
     const float probs[ModelRunner::kNumClasses],
     float preFillerProb,
     bool hasPreFillerHead,
-    float stepSec
+    float stepSec,
+    bool observationMode
 ) {
     float energy = 0.0f;
     float flux = 0.0f;
@@ -179,16 +181,33 @@ CoachSnapshot SpeechCoach::update(
         }
     }
 
-    // Smooth with EMA so the hesitation meter glides instead of jumping frame-to-frame
-    smoothedRisk_ = 0.55f * smoothedRisk_ + 0.45f * instantRisk;
+    // Smooth over ~3-4 seconds (tau ~ 1.6s at 0.24s step) so coaching cues respond to
+    // persistent hesitation trends rather than noisy single-frame spikes.
+    if (isVoiced && !isFullFiller) {
+        smoothedRisk_ = 0.84f * smoothedRisk_ + 0.16f * instantRisk;
+    } else if (!isVoiced) {
+        smoothedRisk_ *= 0.90f;
+    }
+
+    if (!isFullFiller && isVoiced && smoothedRisk_ >= kEarlyWarnThresh) {
+        if (highRiskStreak_ < 255) {
+            highRiskStreak_++;
+        }
+    } else {
+        highRiskStreak_ = 0;
+    }
 
     if (earlyWarnCooldownSteps_ > 0) {
         earlyWarnCooldownSteps_--;
     }
     bool earlyWarnEvent = false;
-    if (!isFullFiller && smoothedRisk_ >= kEarlyWarnThresh && earlyWarnCooldownSteps_ == 0) {
+    if (!observationMode &&
+        !isFullFiller &&
+        highRiskStreak_ >= kEarlyWarnPersistSteps &&
+        earlyWarnCooldownSteps_ == 0) {
         earlyWarnEvent = true;
-        earlyWarnCooldownSteps_ = 6;  // ~1.4s cooldown
+        earlyWarnCooldownSteps_ = kEarlyWarnCooldownSteps;  // ~12s cooldown
+        highRiskStreak_ = 0;
     }
 
     // 5. Append step to the 60-second rolling ring buffer
@@ -291,6 +310,10 @@ CoachSnapshot SpeechCoach::update(
     snap.hesitationRisk = smoothedRisk_;
     snap.earlyWarning = earlyWarnEvent;
     snap.newFillerEvent = (uhEvent || umEvent);
+    snap.ongoingFiller = isFullFiller;
+    snap.uncertainFillerFrame = (softFillerFrame && !isFullFiller);
+    snap.isVoiced = isVoiced;
+    snap.fillerStreak = fillerStreak_;
     snap.longPauseActive = (hasSpoken_ && bestIdx == 0 && silenceStreakSec_ >= kPauseAlertSec);
     snap.silenceStreakSec = silenceStreakSec_;
     snap.windowSeconds = windowSec;

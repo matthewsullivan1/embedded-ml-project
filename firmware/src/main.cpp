@@ -1,13 +1,18 @@
 #include <Arduino.h>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "AudioConfig.h"
 #include "CoachingEngine.h"
+#include "CorrectionHistory.h"
 #include "FeatureExtractor.h"
 #include "Microphone.h"
 #include "ModelRunner.h"
+#include "OutcomeMatcher.h"
 #include "PersonalAdapter.h"
+#include "PersonalPredictor.h"
 #include "SpeechCoach.h"
 #include "SpeechMetrics.h"
 #include "WifiDashboard.h"
@@ -18,6 +23,9 @@ SpeechMetrics speechMetrics;
 CoachingEngine coachingEngine;
 ModelRunner modelRunner;
 PersonalAdapter personalAdapter;
+PersonalPredictor personalPredictor;
+OutcomeMatcher outcomeMatcher;
+CorrectionHistory correctionHistory;
 SpeechCoach speechCoach;
 WifiDashboard wifiDashboard;
 
@@ -28,14 +36,24 @@ using AudioConfig::FEATURE_FRAME_COUNT;
 
 // Read in 20 ms chunks (HOP_SIZE = 320 samples) so the 90 ms I2S DMA buffer never fills up
 constexpr size_t kReadChunkSize = HOP_SIZE;
+constexpr uint32_t kHopMs = (HOP_SIZE * 1000UL) / SAMPLE_RATE;  // 20 ms
 
 // Run inference every 12 chunks (~240 ms) on Core 0 so Core 1 never drops audio DMA
 constexpr size_t kInferenceStepFrames = 12;
+constexpr uint32_t kInferenceStepMs = kInferenceStepFrames * kHopMs;  // 240 ms
+
+// Periodically flush dirty learned weights (never on every inference frame)
+constexpr uint32_t kPeriodicFlushMs = 30000;
+// Sample one normal-speech candidate into CorrectionHistory every ~2s so missed fillers can be corrected
+constexpr uint32_t kSpeechSampleIntervalMs = 2000;
 
 int16_t samples[kReadChunkSize];
 int16_t dcBlockedSamples[kReadChunkSize];
 float inferenceInput[FEATURE_FRAME_COUNT][MFCC_COUNT];
 volatile bool inferenceBusy = false;
+volatile uint32_t g_audioClockMs = 0;
+volatile uint32_t g_snapshotAudioEndMs = 0;
+volatile bool g_audioGapOccurred = false;
 TaskHandle_t inferenceTaskHandle = nullptr;
 size_t chunksSinceInference = 0;
 float dcOffsetEstimate = 0.0f;
@@ -50,23 +68,106 @@ volatile bool g_metricsTalking = false;
 static CoachSnapshot g_lastSnap{};
 static bool g_hasSnap = false;
 static const char* g_activeProfile = "user1";
+// Start in silent observation mode so automatic predictor learning is not confounded by cues
+static bool g_observationMode = true;
+static uint32_t g_nextFillerEventId = 1;
+static uint32_t g_lastSpeechSampleMs = 0;
+
+static char g_serialLineBuf[128] = {};
+static size_t g_serialLineLen = 0;
+
+static bool parseJsonUintField(const char* json, const char* key, uint32_t& outVal) {
+    if (!json || !key) return false;
+    const char* pos = strstr(json, key);
+    if (!pos) return false;
+    pos = strchr(pos, ':');
+    if (!pos) return false;
+    pos++;
+    while (*pos == ' ' || *pos == '\t') pos++;
+    if (*pos < '0' || *pos > '9') return false;
+    char* endPtr = nullptr;
+    const unsigned long val = strtoul(pos, &endPtr, 10);
+    if (endPtr == pos) return false;
+    outVal = static_cast<uint32_t>(val);
+    return true;
+}
+
+static bool handleCorrectionRequest(uint32_t eventId, uint8_t correctClass) {
+    const bool ok = correctionHistory.applyCorrection(
+        eventId,
+        correctClass,
+        g_activeProfile,
+        modelRunner.modelFingerprint(),
+        personalAdapter
+    );
+    if (Serial && Serial.availableForWrite() >= 120) {
+        if (ok) {
+            Serial.printf(
+                "Correction applied: event #%lu -> class %u (%s) | profile=%s | total=%lu\n",
+                static_cast<unsigned long>(eventId),
+                static_cast<unsigned>(correctClass),
+                ModelRunner::kClassNames[correctClass],
+                g_activeProfile,
+                static_cast<unsigned long>(personalAdapter.correctionCount())
+            );
+        } else {
+            Serial.printf(
+                "Correction rejected: event #%lu -> class %u (expired, duplicate, or wrong profile)\n",
+                static_cast<unsigned long>(eventId),
+                static_cast<unsigned>(correctClass)
+            );
+        }
+    }
+    return ok;
+}
+
+static void flushLearnedWeights(bool announce) {
+    const bool adapterDirty = personalAdapter.isDirty();
+    const bool predDirty = personalPredictor.isDirty();
+    const bool adapterOk = personalAdapter.saveIfDirty();
+    const bool predOk = personalPredictor.saveIfDirty();
+    if (announce && Serial && Serial.availableForWrite() >= 120) {
+        Serial.printf(
+            "NVS checkpoint [%s]: adapter=%s (%s) | predictor=%s (%s)\n",
+            g_activeProfile,
+            adapterDirty ? "flushed" : "clean",
+            adapterOk ? "ok" : "err",
+            predDirty ? "flushed" : "clean",
+            predOk ? "ok" : "err"
+        );
+    }
+}
 
 static void switchSpeakerProfile(const char* profileId) {
+    // Persist any dirty weights for the outgoing profile before switching
+    flushLearnedWeights(false);
+
+    // Clear pending forecasts and candidate event history so state never leaks across profiles
+    outcomeMatcher.clearPending();
+    correctionHistory.clear();
+
     g_activeProfile = profileId;
     coachingEngine.begin(profileId);
     personalAdapter.switchProfile(profileId);
+    personalPredictor.loadProfile(profileId, modelRunner.modelFingerprint());
     speechCoach.reset();
+    g_lastSpeechSampleMs = 0;
+
     Serial.printf(
-        "Switched active speaker profile to '%s' (pace baseline: %s, SGD voice: %s)\n",
+        "Switched active speaker profile to '%s' (pace: %s, SGD voice: %s, pred updates: %lu)\n",
         profileId,
         coachingEngine.hasBaseline() ? "saved" : "not set",
-        personalAdapter.isCalibrated() ? "saved" : "general"
+        personalAdapter.isCalibrated() ? "saved" : "general",
+        static_cast<unsigned long>(personalPredictor.updateCount())
     );
 }
 
 static void dispatchCommand(char cmd) {
     if (cmd == 'c' || cmd == 'C') {
         personalAdapter.startCalibration();
+        wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
+    } else if (cmd == 'k' || cmd == 'K') {
+        personalAdapter.cancelCalibration();
         wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
     } else if (cmd == 'p' || cmd == 'P') {
         if (coachingEngine.startCalibration(millis())) {
@@ -80,17 +181,127 @@ static void dispatchCommand(char cmd) {
         switchSpeakerProfile("user3");
     } else if (cmd == 'r' || cmd == 'R') {
         personalAdapter.resetCalibration();
+        personalPredictor.reset();
+        outcomeMatcher.reset();
+        correctionHistory.clear();
     } else if (cmd == 'x' || cmd == 'X') {
         speechCoach.reset();
         Serial.println("SpeechCoach: cleared 1-minute speaking stats.");
+    } else if (cmd == 'o' || cmd == 'O') {
+        g_observationMode = !g_observationMode;
+        Serial.printf(
+            "Mode switched: %s\n",
+            g_observationMode ? "SILENT OBSERVATION (learning enabled, cues muted)"
+                              : "LIVE COACHING (cues enabled)"
+        );
+    } else if (cmd == 'b' || cmd == 'B') {
+        personalPredictor.setBiasOnly(!personalPredictor.isBiasOnly());
+        Serial.printf(
+            "PersonalPredictor [%s]: mode=%s\n",
+            g_activeProfile,
+            personalPredictor.isBiasOnly() ? "bias-only fallback" : "65-param residual"
+        );
+    } else if (cmd == 'f' || cmd == 'F') {
+        flushLearnedWeights(true);
     } else if ((cmd == 's' || cmd == 'S') && g_hasSnap) {
         speechCoach.printReport(g_lastSnap);
+        const OutcomeStats& os = outcomeMatcher.stats();
+        const PredictorStatus ps = personalPredictor.status();
+        Serial.printf(
+            "Self-learning [%s] | mode=%s | corrections=%lu | pred_updates=%lu (pos=%lu, neg=%lu, skip=%lu) | "
+            "brier=%.4f (base=%.4f) | bias=%.3f | ||w||=%.3f | free_heap=%lu\n",
+            g_activeProfile,
+            g_observationMode ? "observe" : "coach",
+            static_cast<unsigned long>(personalAdapter.correctionCount()),
+            static_cast<unsigned long>(ps.updateCount),
+            static_cast<unsigned long>(os.acceptedPositives),
+            static_cast<unsigned long>(os.acceptedNegatives),
+            static_cast<unsigned long>(os.totalSkipped()),
+            os.meanPrequentialBrier(),
+            os.meanBaseBrier(),
+            ps.bias,
+            ps.weightsL2Norm,
+            static_cast<unsigned long>(ESP.getFreeHeap())
+        );
+    }
+}
+
+static void handleSerialLine(const char* line) {
+    if (!line || !line[0]) {
+        return;
+    }
+    // Single-character shortcuts work with or without Enter
+    if (line[1] == '\0') {
+        dispatchCommand(line[0]);
+        return;
+    }
+
+    // JSON correction protocol: {"event_id": 42, "correct_class": 1}
+    if (line[0] == '{') {
+        uint32_t eventId = 0;
+        uint32_t correctClass = 255;
+        if (parseJsonUintField(line, "event_id", eventId) &&
+            parseJsonUintField(line, "correct_class", correctClass) &&
+            correctClass < ModelRunner::kNumClasses) {
+            handleCorrectionRequest(eventId, static_cast<uint8_t>(correctClass));
+        }
+        return;
+    }
+
+    // Plain text serial commands: "label <event_id> <class_idx>" or "correct <event_id> <class_idx>"
+    unsigned long eventId = 0;
+    unsigned int correctClass = 255;
+    if ((sscanf(line, "correct %lu %u", &eventId, &correctClass) == 2 ||
+         sscanf(line, "label %lu %u", &eventId, &correctClass) == 2) &&
+        correctClass < ModelRunner::kNumClasses) {
+        handleCorrectionRequest(static_cast<uint32_t>(eventId), static_cast<uint8_t>(correctClass));
+        return;
+    }
+
+    if (strcmp(line, "events") == 0) {
+        const CorrectionEvent* list[12];
+        const size_t n = correctionHistory.recentEvents(list, 12);
+        Serial.printf("Recent correctable events (%zu):\n", n);
+        for (size_t i = 0; i < n; i++) {
+            const CorrectionEvent* e = list[i];
+            Serial.printf(
+                "  #%lu | t=%.1fs | pred=%s | filler=%s | corrected=%s\n",
+                static_cast<unsigned long>(e->eventId),
+                static_cast<float>(e->audioEndMs) / 1000.0f,
+                ModelRunner::kClassNames[e->predictedClass],
+                e->isFillerCandidate ? "yes" : "no",
+                e->corrected ? "yes" : "no"
+            );
+        }
     }
 }
 
 static void handleSerialCommands() {
     while (Serial.available() > 0) {
-        dispatchCommand(static_cast<char>(Serial.read()));
+        const char ch = static_cast<char>(Serial.read());
+        if (ch == '\r' || ch == '\n') {
+            if (g_serialLineLen > 0) {
+                g_serialLineBuf[g_serialLineLen] = '\0';
+                handleSerialLine(g_serialLineBuf);
+                g_serialLineLen = 0;
+            }
+            continue;
+        }
+        // Preserve immediate single-key shortcuts when buffer is empty and not starting a line command
+        if (g_serialLineLen == 0 && ch != '{' && ch != 'c' && ch != 'e' && ch != 'l') {
+            dispatchCommand(ch);
+            continue;
+        }
+        if (g_serialLineLen == 0 && ch == 'c' && Serial.available() == 0) {
+            // Single 'c' keystroke without trailing "orrect ..." starts calibration immediately
+            dispatchCommand('c');
+            continue;
+        }
+        if (g_serialLineLen + 1 < sizeof(g_serialLineBuf)) {
+            g_serialLineBuf[g_serialLineLen++] = ch;
+        } else {
+            g_serialLineLen = 0;
+        }
     }
 }
 
@@ -100,22 +311,35 @@ static void inferenceTask(void* /*param*/) {
     float embedding[ModelRunner::kEmbeddingDim];
 
     uint32_t lastReportMs = millis();
+    uint32_t lastFlushMs = millis();
     uint32_t lastTipUntilMs = 0;
     const char* activePaceTip = "OK";
     const float stepSec =
         static_cast<float>(kInferenceStepFrames * HOP_SIZE) / static_cast<float>(SAMPLE_RATE);
 
     while (true) {
-        // Wake up when new audio window is ready OR every 15 ms to serve Wi-Fi/Serial smoothly
+        // Wake up when new audio window is ready OR every 15 ms to serve Wi-Fi/Serial smoothly.
+        // All learning mutations (calibration, corrections, predictor updates) are serialized here on Core 0.
         const uint32_t notified = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(15));
         handleSerialCommands();
         wifiDashboard.handleClient();
+
+        const uint32_t nowMs = millis();
+        if (nowMs - lastFlushMs >= kPeriodicFlushMs) {
+            flushLearnedWeights(false);
+            lastFlushMs = nowMs;
+        }
 
         if (notified == 0) {
             continue;
         }
 
-        const uint32_t nowMs = millis();
+        if (g_audioGapOccurred) {
+            g_audioGapOccurred = false;
+            outcomeMatcher.recordAudioGap();
+        }
+
+        const uint32_t audioEndMs = g_snapshotAudioEndMs;
         const float paceSps = g_livePaceSps;
         const float loudness = g_liveLoudness;
         const float noiseFloor = g_noiseFloor;
@@ -129,14 +353,91 @@ static void inferenceTask(void* /*param*/) {
                 wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
             } else {
                 personalAdapter.adapt(baseProbs, embedding, finalProbs);
+
+                const float personalRisk = modelRunner.hasPreFillerHead()
+                                               ? personalPredictor.predict(embedding, rawPreFiller)
+                                               : rawPreFiller;
+
                 g_lastSnap = speechCoach.update(
                     inferenceInput,
                     finalProbs,
-                    rawPreFiller,
+                    personalRisk,
                     modelRunner.hasPreFillerHead(),
-                    stepSec
+                    stepSec,
+                    g_observationMode
                 );
                 g_hasSnap = true;
+
+                // Record candidate events for post-session user correction:
+                // all confirmed fillers + periodically sampled normal-speech windows (so missed fillers can be corrected).
+                uint32_t recordedEventId = 0;
+                if (g_lastSnap.newFillerEvent) {
+                    recordedEventId = correctionHistory.recordEvent(
+                        audioEndMs,
+                        embedding,
+                        baseProbs,
+                        g_lastSnap.labelIdx,
+                        true,
+                        g_activeProfile,
+                        modelRunner.modelFingerprint()
+                    );
+                } else if (g_lastSnap.isVoiced &&
+                           !g_lastSnap.ongoingFiller &&
+                           (audioEndMs - g_lastSpeechSampleMs >= kSpeechSampleIntervalMs)) {
+                    recordedEventId = correctionHistory.recordEvent(
+                        audioEndMs,
+                        embedding,
+                        baseProbs,
+                        g_lastSnap.labelIdx,
+                        false,
+                        g_activeProfile,
+                        modelRunner.modelFingerprint()
+                    );
+                    g_lastSpeechSampleMs = audioEndMs;
+                }
+
+                // Delayed forecast-to-outcome pipeline (strictly causal: outcomes resolved only after horizon + grace)
+                if (modelRunner.hasPreFillerHead()) {
+                    outcomeMatcher.recordVoiceActivity(audioEndMs, g_lastSnap.isVoiced);
+
+                    if (g_lastSnap.uncertainFillerFrame) {
+                        outcomeMatcher.recordUncertainFrame(audioEndMs);
+                    }
+
+                    if (g_lastSnap.newFillerEvent) {
+                        const uint32_t onsetMs =
+                            (g_lastSnap.fillerStreak >= 2 && audioEndMs >= kInferenceStepMs)
+                                ? (audioEndMs - kInferenceStepMs)
+                                : audioEndMs;
+                        const uint32_t fillerId = g_nextFillerEventId++;
+                        if (g_nextFillerEventId == 0) g_nextFillerEventId = 1;
+                        outcomeMatcher.recordFillerOnset(onsetMs, fillerId);
+                    }
+
+                    if (g_lastSnap.earlyWarning && !g_observationMode) {
+                        // A live coaching cue may prevent an upcoming filler; exclude affected horizons from auto-learning
+                        outcomeMatcher.recordIntervention();
+                    }
+
+                    outcomeMatcher.resolveExpired(
+                        audioEndMs,
+                        personalPredictor,
+                        g_activeProfile,
+                        modelRunner.modelFingerprint()
+                    );
+
+                    // Store current forecast only if no filler is ongoing and frame is voiced
+                    outcomeMatcher.enqueueForecast(
+                        audioEndMs,
+                        embedding,
+                        rawPreFiller,
+                        personalRisk,
+                        g_lastSnap.ongoingFiller,
+                        g_lastSnap.isVoiced,
+                        g_activeProfile,
+                        modelRunner.modelFingerprint()
+                    );
+                }
 
                 // Feed Mariska's per-profile CoachingEngine whenever the user is speaking
                 if (isTalking || finalProbs[0] < 0.45f) {
@@ -148,13 +449,15 @@ static void inferenceTask(void* /*param*/) {
                             coachingEngine.baseline().loudness
                         );
                     }
-                    const char* tip = coachingEngine.evaluatePaceTip(nowMs);
-                    if (strcmp(tip, "OK") != 0) {
-                        activePaceTip = tip;
-                        lastTipUntilMs = nowMs + 3500;
+                    if (!g_observationMode) {
+                        const char* tip = coachingEngine.evaluatePaceTip(nowMs);
+                        if (strcmp(tip, "OK") != 0) {
+                            activePaceTip = tip;
+                            lastTipUntilMs = nowMs + 3500;
+                        }
                     }
                 }
-                if (nowMs > lastTipUntilMs) {
+                if (g_observationMode || nowMs > lastTipUntilMs) {
                     activePaceTip = "OK";
                 }
 
@@ -168,11 +471,20 @@ static void inferenceTask(void* /*param*/) {
                 pace.paceTip = activePaceTip;
                 pace.noiseFloor = noiseFloor;
 
+                LearningTelemetry learning{};
+                learning.observationMode = g_observationMode;
+                learning.basePreFillerRisk = rawPreFiller;
+                learning.personalPreFillerRisk = personalRisk;
+                learning.predictor = personalPredictor.status();
+                learning.outcomes = outcomeMatcher.stats();
+                learning.modelFingerprint = modelRunner.modelFingerprint();
+
                 wifiDashboard.updateTelemetry(
                     g_lastSnap,
                     finalProbs,
                     personalAdapter.status(),
                     pace,
+                    learning,
                     elapsedMs,
                     microphone.getOverflowCount(),
                     modelRunner.hasPreFillerHead()
@@ -194,31 +506,39 @@ static void inferenceTask(void* /*param*/) {
 
                 if (Serial && Serial.availableForWrite() >= 180) {
                     Serial.printf(
-                        "[%2lu ms|%s|%s] %-7s %4.0f%% | pace:%3.1f | risk:%3.0f%% | fluency:%3.0f (%s)%s\n",
+                        "[%2lu ms|%s|%s|%s] %-7s %4.0f%% | pace:%3.1f | risk:%3.0f%%(b:%2.0f%%) | fluency:%3.0f (%s)%s\n",
                         static_cast<unsigned long>(elapsedMs),
                         g_activeProfile,
                         personalAdapter.isCalibrated() ? "SGD " : "BASE",
+                        g_observationMode ? "OBS" : "CUE",
                         label,
                         g_lastSnap.confidence * 100.0f,
                         paceSps,
                         g_lastSnap.hesitationRisk * 100.0f,
+                        rawPreFiller * 100.0f,
                         g_lastSnap.fluencyScore,
                         g_lastSnap.deliveryTag,
                         tag
                     );
                     Serial.printf(
-                        "@JSON {\"type\":\"step\",\"ms\":%lu,\"profile\":\"%s\",\"adapted\":%s,"
-                        "\"label\":\"%s\",\"probs\":[%.3f,%.3f,%.3f,%.3f],\"risk\":%.3f,"
+                        "@JSON {\"type\":\"step\",\"t_ms\":%lu,\"ms\":%lu,\"profile\":\"%s\",\"adapted\":%s,"
+                        "\"obs\":%s,\"event_id\":%lu,\"label\":\"%s\",\"probs\":[%.3f,%.3f,%.3f,%.3f],"
+                        "\"risk\":%.3f,\"base_risk\":%.3f,\"pers_risk\":%.3f,"
                         "\"pace\":%.2f,\"pace_tip\":\"%s\",\"early_warn\":%s,"
                         "\"filler_event\":%s,\"long_pause\":%s,\"fluency\":%.1f,"
                         "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
-                        "\"warns\":%u,\"style\":\"%s\"}\n",
+                        "\"warns\":%u,\"pred_upd\":%lu,\"corr\":%lu,\"style\":\"%s\"}\n",
+                        static_cast<unsigned long>(audioEndMs),
                         static_cast<unsigned long>(elapsedMs),
                         g_activeProfile,
                         personalAdapter.isCalibrated() ? "true" : "false",
+                        g_observationMode ? "true" : "false",
+                        static_cast<unsigned long>(recordedEventId),
                         label,
                         finalProbs[0], finalProbs[1], finalProbs[2], finalProbs[3],
                         g_lastSnap.hesitationRisk,
+                        rawPreFiller,
+                        personalRisk,
                         paceSps,
                         activePaceTip,
                         g_lastSnap.earlyWarning ? "true" : "false",
@@ -231,6 +551,8 @@ static void inferenceTask(void* /*param*/) {
                         static_cast<unsigned>(g_lastSnap.umEvents60s),
                         static_cast<unsigned>(g_lastSnap.awkwardPauses60s),
                         static_cast<unsigned>(g_lastSnap.earlyWarnings60s),
+                        static_cast<unsigned long>(personalPredictor.updateCount()),
+                        static_cast<unsigned long>(personalAdapter.correctionCount()),
                         g_lastSnap.deliveryTag
                     );
                 }
@@ -252,7 +574,7 @@ static void inferenceTask(void* /*param*/) {
 void setup() {
     Serial.begin(115200);
     delay(1500);
-    Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + Pace Profiles) ===");
+    Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + Continual Self-Learning) ===");
 
     featureExtractor.begin();
     speechMetrics.begin(millis());
@@ -266,9 +588,12 @@ void setup() {
     }
 
     coachingEngine.begin(g_activeProfile);
-    personalAdapter.begin(g_activeProfile);
+    personalAdapter.begin(g_activeProfile, modelRunner.modelFingerprint());
+    personalPredictor.loadProfile(g_activeProfile, modelRunner.modelFingerprint());
+    outcomeMatcher.reset();
+    correctionHistory.resetAll();
     speechCoach.reset();
-    wifiDashboard.begin(dispatchCommand);
+    wifiDashboard.begin(dispatchCommand, handleCorrectionRequest, &correctionHistory);
 
     xTaskCreatePinnedToCore(
         inferenceTask,
@@ -298,7 +623,10 @@ void setup() {
     }
 
     if (Serial && Serial.availableForWrite() >= 96) {
-        Serial.println("Listening live! Commands: [1/2/3] profile | [c] SGD voice | [p] 60s pace baseline | [r] reset | [s] report");
+        Serial.println(
+            "Listening live (OBSERVATION mode)! Commands: [1/2/3] profile | [c] calibrate | [k] cancel cal | "
+            "[o] observe/cue | [f] save NVS | [r] reset | [s] report | label <id> <cls> | events"
+        );
     }
 }
 
@@ -308,11 +636,15 @@ void loop() {
         return;
     }
 
+    // Advance sample-accurate audio timeline independent of inference/logging delays
+    g_audioClockMs += static_cast<uint32_t>((count * 1000UL) / SAMPLE_RATE);
+
     static uint32_t lastOverflowCount = 0;
     const uint32_t overflowCount = microphone.getOverflowCount();
     if (overflowCount != lastOverflowCount) {
         featureExtractor.reset();
         chunksSinceInference = 0;
+        g_audioGapOccurred = true;
         lastOverflowCount = overflowCount;
         return;
     }
@@ -348,6 +680,7 @@ void loop() {
         if (chunksSinceInference >= kInferenceStepFrames && !inferenceBusy) {
             chunksSinceInference = 0;
             inferenceBusy = true;
+            g_snapshotAudioEndMs = g_audioClockMs;
             featureExtractor.copyFeatures(&inferenceInput[0][0]);
             xTaskNotifyGive(inferenceTaskHandle);
         }

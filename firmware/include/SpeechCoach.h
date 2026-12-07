@@ -11,10 +11,14 @@ struct CoachSnapshot {
     float confidence;
     float energyC0;
     float spectralFlux;
-    float rawPreFillerProb;     // 0.0 .. 1.0 raw neural-network pre-filler probability
-    float hesitationRisk;       // 0.0 .. 1.0 smoothed pre-filler warning score
-    bool earlyWarning;          // true when pre-filler head fires before a full filler
+    float rawPreFillerProb;     // 0.0 .. 1.0 raw or personalized pre-filler probability
+    float hesitationRisk;       // 0.0 .. 1.0 3-5s smoothed pre-filler risk trend
+    bool earlyWarning;          // true when persistent risk triggers a coaching cue
     bool newFillerEvent;        // true on rising edge of a confident uh/um event
+    bool ongoingFiller;         // true while a confirmed filler event is active
+    bool uncertainFillerFrame;  // true on an unconfirmed 1-step soft filler blip
+    bool isVoiced;              // true when frame is non-silence
+    uint8_t fillerStreak;       // consecutive soft filler frames
     bool longPauseActive;       // true when current mid-talk silence streak >= 2.0s
     float silenceStreakSec;
 
@@ -43,6 +47,8 @@ public:
     static constexpr float kSilenceThresh = 0.60f;
     static constexpr float kPauseAlertSec = 2.0f;
     static constexpr float kEarlyWarnThresh = 0.55f;
+    static constexpr uint8_t kEarlyWarnPersistSteps = 3;   // require persistent elevated trend (~0.72s)
+    static constexpr uint8_t kEarlyWarnCooldownSteps = 50; // ~12s cue cooldown (10-15s target)
 
     void reset();
 
@@ -51,7 +57,8 @@ public:
         const float probs[ModelRunner::kNumClasses],
         float preFillerProb,
         bool hasPreFillerHead,
-        float stepSec
+        float stepSec,
+        bool observationMode = false
     );
 
     void printReport(const CoachSnapshot& snap) const;
@@ -78,6 +85,7 @@ private:
     uint8_t fillerCooldownSteps_ = 0;
     uint8_t fillerStreak_ = 0;
     uint8_t earlyWarnCooldownSteps_ = 0;
+    uint8_t highRiskStreak_ = 0;
     float prevFillerSoftProb_ = 0.0f;
     float smoothedRisk_ = 0.0f;
     float smoothedExpress_ = 55.0f;
