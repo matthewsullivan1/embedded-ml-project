@@ -18,6 +18,7 @@
 #include "SpeechCoach.h"
 #include "SpeechMetrics.h"
 #include "SpeechRateModelRunner.h"
+#include "HapticFeedback.h"
 #include "WifiDashboard.h"
 
 Microphone microphone;
@@ -33,6 +34,7 @@ CorrectionHistory correctionHistory;
 CustomFillerDetector customFiller;
 SpeechCoach speechCoach;
 WifiDashboard wifiDashboard;
+HapticFeedback haptic;
 
 using AudioConfig::SAMPLE_RATE;
 using AudioConfig::HOP_SIZE;
@@ -291,6 +293,10 @@ static void dispatchCommand(char cmd) {
         flushLearnedWeights(true);
     } else if (cmd == 'm' || cmd == 'M') {
         printMemoryStats();
+    } else if (cmd == 'h' || cmd == 'H') {
+        haptic.playEffect(HapticEffect::SinglePulse);
+    } else if (cmd == 'j' || cmd == 'J') {
+        haptic.playEffect(HapticEffect::DoublePulse);
     } else if ((cmd == 's' || cmd == 'S') && g_hasSnap) {
         speechCoach.printReport(g_lastSnap);
         const OutcomeStats& os = outcomeMatcher.stats();
@@ -453,6 +459,9 @@ static void inferenceTask(void* /*param*/) {
         // Wake up when new audio window is ready OR every 15 ms to serve Wi-Fi/Serial smoothly.
         // All learning mutations (calibration, corrections, predictor updates) are serialized here on Core 0.
         const uint32_t notified = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(15));
+
+        haptic.update();
+
         handleSerialCommands();
         wifiDashboard.handleClient();
 
@@ -734,6 +743,11 @@ static void inferenceTask(void* /*param*/) {
 
 void setup() {
     Serial.begin(115200);
+
+    if (!haptic.begin()) {
+        Serial.println("Haptic initialization failed");
+    }
+
     delay(1500);
     Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + ML Speech Rate + Continual Self-Learning) ===");
 
