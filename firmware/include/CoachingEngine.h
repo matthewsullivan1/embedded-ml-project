@@ -28,10 +28,10 @@ public:
         opened_ = true;
         std::strncpy(profileId_, profileId, MAX_PROFILE_ID_LENGTH);
         profileId_[MAX_PROFILE_ID_LENGTH] = '\0';
-        baseline_.syllablesPerSecond = preferences_.getFloat("pace", 0.0f);
+        baseline_.syllablesPerSecond = preferences_.getFloat("ml_pace", 0.0f);
         baseline_.loudness = preferences_.getFloat("loud", 0.0f);
         baseline_.samples = preferences_.getULong("samples", 0);
-        hasBaseline_ = preferences_.isKey("pace") && baseline_.samples > 0;
+        hasBaseline_ = preferences_.isKey("ml_pace") && baseline_.samples > 0;
         calibrating_ = false;
         lastCoachingMs_ = 0;
         resetWindow(0);
@@ -53,7 +53,7 @@ public:
     bool update(uint32_t nowMs, float syllablesPerSecond, float loudness) {
         if (!opened_ || !std::isfinite(syllablesPerSecond) || syllablesPerSecond < 0.0f ||
             !std::isfinite(loudness) || loudness < 0.0f) return false;
-        if (!calibrating_ && !preferences_.isKey("pace")) return false;
+        if (!calibrating_ && !preferences_.isKey("ml_pace")) return false;
         addToRollingWindow(nowMs, syllablesPerSecond, loudness);
 
         if (!calibrating_) return false;
@@ -65,7 +65,7 @@ public:
         const float pace = calibrationPaceSum_ / calibrationSamples_;
         const float volume = calibrationLoudnessSum_ / calibrationSamples_;
         const bool saved =
-            preferences_.putFloat("pace", pace) == sizeof(float) &&
+            preferences_.putFloat("ml_pace", pace) == sizeof(float) &&
             preferences_.putFloat("loud", volume) == sizeof(float) &&
             preferences_.putULong("samples", calibrationSamples_) == sizeof(uint32_t);
         if (!saved) return false;
