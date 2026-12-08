@@ -241,7 +241,7 @@ details.card.confidence-details{padding:16px 18px}
 <main>
 <section id="page-live" class="page on">
 <header class="ph"><div><span class="hi" id="hi"></span><h1>Live Studio</h1><p>Dual ESP32-S3 audio and vision coaching in real time</p></div><div class="pill-group"><span class="pill"><i></i><span id="modePill"></span></span><span class="pill vis off" id="visionPill"><i></i><span id="visionPillTxt">VISION OFFLINE</span></span></div>
-<div class="risk-status-row" aria-label="Speech feedback"><div class="card risk-card"><span class="lb">Speaking pace</span><strong id="paceLabel">Unavailable</strong><span class="note" id="paceNote">Waiting for measured pace</span></div><div class="card risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div><div class="card risk-card" id="feedbackCard" data-tone="unavailable"><span class="lb">On-screen feedback</span><strong id="feedbackLabel">No cue</strong><span class="note">Does not command device haptics</span></div></div>
+<div class="risk-status-row" aria-label="Speech feedback"><div class="card risk-card"><span class="lb">Speaking pace</span><strong id="paceLabel">Unavailable</strong><span class="note" id="paceNote">Waiting for measured pace</span></div><div class="card risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div><div class="card risk-card" id="feedbackCard" data-tone="unavailable"><span class="lb">On-screen feedback</span><strong id="feedbackLabel">No cue</strong><span class="note" id="feedbackNote">Device haptic/LED cue tracks live coaching mode</span></div></div>
 <div class="vision-kpi-row" aria-label="Vision and posture feedback"><div class="card risk-card" id="postureCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Posture &amp; alignment</span><span class="kpi-badge" id="postureScoreBadge">—</span></div><strong id="postureLabel">Waiting for video</strong><span class="note" id="postureNote">Head-to-shoulder &amp; tilt geometry</span></div><div class="card risk-card" id="gestureCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Hand gestures</span><span class="kpi-badge" id="gestureScoreBadge">—</span></div><strong id="gestureLabel">Waiting for video</strong><span class="note" id="gestureNote">Open gesture box &amp; motion tracking</span></div><div class="card risk-card" id="orientationCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Audience &amp; edge CNN</span><span class="kpi-badge" id="visionLatencyBadge">—</span></div><strong id="orientationLabel">Waiting</strong><span class="note" id="orientationNote">ESP32-S3 INT8 + head alignment</span></div></div></header>
 <div class="live">
 <div class="card stage is-offline" id="stage"><canvas id="cw" aria-hidden="true"></canvas><canvas id="cc" aria-hidden="true"></canvas><div class="bar prog" id="prog" hidden><i></i></div><div class="sr" id="sr" aria-live="polite"></div><span class="tl"><i></i><span id="src">Waiting for ESP32</span></span><span class="tr" id="stT">00:00</span><div class="hint" id="hint"></div><div class="offline-setup"><strong>Waiting for your device</strong><span>Connect the ESP32 over USB. If it is plugged in, close any serial monitor and restart the dashboard server.</span></div></div>
@@ -304,8 +304,11 @@ details.card.confidence-details{padding:16px 18px}
 <div class="er"><span class="lb">Predictor learning</span><span class="mono" id="slPredStatus">Waiting for device</span></div>
 <div class="er"><span class="lb">Learning mode</span><span class="mono" id="slObsStatus">Waiting for device</span></div>
 <div class="er"><span class="lb">Preq. Brier (base)</span><span class="mono" id="slBrierStatus">—</span></div>
+<div class="er"><span class="lb">Haptic / LED cue</span><span class="mono" id="slHapticStatus">Waiting for device</span></div>
 <div class="sl-btns" aria-label="Self-learning device controls">
 <button type="button" class="sl-btn" id="slObsBtn" data-sl-cmd="o">Toggle observe</button>
+<button type="button" class="sl-btn" id="slHaptic1" data-sl-cmd="h">Pulse 1x</button>
+<button type="button" class="sl-btn" id="slHaptic2" data-sl-cmd="j">Pulse 2x</button>
 <button type="button" class="sl-btn" id="slSaveNvs" data-sl-cmd="f">Save NVS</button>
 <button type="button" class="sl-btn danger" id="slResetProf" data-sl-cmd="r">Reset profile</button>
 </div></div>
@@ -328,7 +331,7 @@ const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:
 profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
 live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0},prompt:DP,target:0}};
 let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
-let fusionTelemetry=null,lastFusionAt=0,lastFusionHistory='',renderedFrameSeq=0,frameLoading=false,showSkeleton=true,showGuides=true;
+let fusionTelemetry=null,lastFusionAt=0,lastFusionHistory='',renderedFrameSeq=0,frameLoading=false,frameLoadAt=0,showSkeleton=true,showGuides=true;
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
 const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
 const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};
@@ -513,11 +516,12 @@ function renderFusion(){
  if(vPillTxt)vPillTxt.textContent=status==='ready'?(Number.isFinite(f.inference_ms)?`VISION LIVE · ${f.inference_ms}ms`:'VISION LIVE'):'VISION OFFLINE';
  const img=$('#visionVideo'),mask=$('#visionOfflineMask');
  const hasVideo=Boolean(f?.has_video);
+ if(frameLoading&&Date.now()-frameLoadAt>2500){frameLoading=false}
  if(img&&mask){
   mask.hidden=hasVideo;
   const seq=Number(f?.frame_seq)||0;
   if(hasVideo&&seq&&seq!==renderedFrameSeq&&!frameLoading){
-   frameLoading=true;
+   frameLoading=true;frameLoadAt=Date.now();
    const loader=new Image();
    loader.onload=()=>{img.src=loader.src;renderedFrameSeq=seq;frameLoading=false};
    loader.onerror=()=>{frameLoading=false};
@@ -572,7 +576,7 @@ function renderFusion(){
  const enabled=f&&f.audio_ready&&!f.observation_mode&&state.live.running;
  const poseIssue=poseReady&&pose.person_present&&Array.isArray(pose.issues)&&pose.issues.length?pose.issues[0]:null;
  $('#fusionMode').textContent=!state.live.running?'Session paused':f?.observation_mode?'Observation mode':'Live guidance';
- $('#fusionCue').textContent=enabled&&f.cue?f.message:(poseIssue?poseIssue.text:'No combined cue');
+ $('#fusionCue').textContent=enabled?(f.cue?f.message:(poseIssue?poseIssue.text:'No combined cue')):'No combined cue';
  // Reuse the existing primary cue card so visual and audio cues do not compete.
  if(enabled&&f.cue){$('#feedbackLabel').textContent=f.cue==='face_audience'?'Face your audience':'Relax your arms';$('#feedbackCard').dataset.tone='moderate'}
  else if(enabled&&poseIssue){$('#feedbackLabel').textContent=poseIssue.code==='slouching'?'Lift posture':poseIssue.code==='arms_crossed'?'Uncross arms':poseIssue.code==='hands_static'?'Move hands':'Adjust posture';$('#feedbackCard').dataset.tone=poseIssue.severity==='issue'?'elevated':'moderate'}
@@ -980,6 +984,23 @@ liveEvents.onmessage = event => {
   const pEl=$('#slPredStatus'); if(pEl) pEl.textContent=`${Number.isFinite(d.pred_upd)?d.pred_upd:0} updates`;
   const oEl=$('#slObsStatus'); if(oEl) oEl.textContent=d.obs?'Silent observation':'Live cues';
   const ob=$('#slObsBtn'); if(ob) ob.classList.toggle('on', Boolean(d.obs));
+  const hEl=$('#slHapticStatus');
+  if(hEl){
+    const mode=d.haptic_mode==='drv2605l'?'DRV2605L I2C':d.haptic_mode==='led'?'LED stub (GPIO 21)':d.haptic_ready?'Ready':'Not reported';
+    const cues=Number.isFinite(d.haptic_cues)?` · ${d.haptic_cues} pulses`:'';
+    hEl.textContent=d.obs?`${mode} (muted in observe)${cues}`:`${mode}${cues}`;
+  }
+  const fNote=$('#feedbackNote');
+  if(fNote){
+    if(d.haptic_ready===true){
+      const label=d.haptic_mode==='drv2605l'?'DRV2605L haptic':'LED cue';
+      fNote.textContent=d.obs?`${label} muted in observation mode`:`${label} active (${Number.isFinite(d.haptic_cues)?d.haptic_cues:0} pulses)`;
+    }else if(d.haptic_ready===false){
+      fNote.textContent='Haptic driver unavailable on device';
+    }else{
+      fNote.textContent='Device haptic/LED cue tracks live coaching mode';
+    }
+  }
   if(d.custom_filler && typeof d.custom_filler === 'string' && d.custom_filler.length > 0){
     const cid = Math.floor(Date.now() % 100000);
     slCandidates.unshift({id:cid, t_ms:d.t_ms||0, label:d.custom_filler, filler:true, customSlot:Number.isFinite(d.custom_slot)?d.custom_slot:0, corrected:null});

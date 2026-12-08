@@ -152,7 +152,7 @@ class SerialHub:
     def send_command(self, ch: str) -> None:
         if self.role != "audio":
             return
-        if ch in {"1", "2", "3", "c", "k", "p", "r", "s", "x", "o", "b", "f", "w"}:
+        if ch in {"1", "2", "3", "c", "k", "p", "r", "s", "x", "o", "b", "f", "w", "h", "j"}:
             with self.lock:
                 if self.ser is not None:
                     try:
@@ -204,6 +204,7 @@ class CoachHub:
         self.latest_jpg: bytes | None = None
         self.frame_seq = 0
         self.frame_at = float("-inf")
+        self._last_haptic_event = None
         self.frame_cond = threading.Condition()
         self._pose_event = threading.Event()
         self._pending_jpg: bytes | None = None
@@ -223,7 +224,7 @@ class CoachHub:
         has_video = self.latest_jpg is not None and (time.monotonic() - self.frame_at) <= 3.0
         snap["has_video"] = has_video
         snap["frame_seq"] = self.frame_seq if has_video else 0
-        snap["pose"] = self.pose.snapshot() if has_video else self.pose.snapshot()
+        snap["pose"] = self.pose.snapshot()
         return snap
 
     def _vision_frame(self, jpg_bytes: bytes):
@@ -310,14 +311,24 @@ class CoachHub:
         with self.lock:
             self.engine.disconnect(source)
         if source == "vision":
+            self.pose.clear_live()
             with self.frame_cond:
                 self.latest_jpg = None
                 self.frame_cond.notify_all()
 
     def _tick(self):
         while not self.stop.wait(0.18):
+            trigger_haptic = False
             with self.lock:
-                self._publish_locked(self._snapshot_locked())
+                snap = self._snapshot_locked()
+                last_ev = self.engine.events[-1] if self.engine.events else None
+                if last_ev and last_ev is not self._last_haptic_event and snap.get("cue") and not snap.get("observation_mode"):
+                    self._last_haptic_event = last_ev
+                    trigger_haptic = True
+                self._publish_locked(snap)
+            if trigger_haptic:
+                # Double-pulse distinguishes visual/posture coaching from single-pulse speech fillers.
+                self.audio.send_command("j")
 
     def subscribe(self):
         client = queue.Queue(maxsize=64)

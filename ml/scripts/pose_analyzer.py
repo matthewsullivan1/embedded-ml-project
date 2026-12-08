@@ -356,6 +356,14 @@ class PoseAnalyzer:
             self._baseline_neck_ratio = None
             self._baseline_shoulder_y = None
 
+    def clear_live(self):
+        with self._lock:
+            self._smoothed = None
+            self._wrist_history.clear()
+            self._speaking_since = None
+            self._last_result = None
+            self._last_at = float("-inf")
+
     def analyze_jpeg(self, jpeg_bytes, *, is_speaking=False, esp_state="unknown", esp_confidence=0.0):
         if not self._ensure_loaded():
             return self.snapshot()

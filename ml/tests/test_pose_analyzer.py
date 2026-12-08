@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from pose_analyzer import evaluate_pose_geometry
+from pose_analyzer import PoseAnalyzer, evaluate_pose_geometry
 
 
 def _base_kps(**overrides):
@@ -82,3 +82,16 @@ def test_empty_frame_reports_no_speaker():
     assert not res["person_present"]
     assert res["posture_score"] is None
     assert res["issues"] == []
+
+
+def test_clear_live_drops_stale_pose_but_keeps_calibration():
+    analyzer = PoseAnalyzer(model_path="/nonexistent/model.tflite")
+    analyzer._baseline_neck_ratio = 0.55
+    analyzer._baseline_shoulder_y = 0.45
+    analyzer._last_result = {"status": "ready", "person_present": True, "posture_score": 95}
+    analyzer._last_at = analyzer.clock()
+    assert analyzer.snapshot()["person_present"] is True
+    analyzer.clear_live()
+    snap = analyzer.snapshot()
+    assert snap["person_present"] is False
+    assert snap["calibrated"] is True

@@ -32,12 +32,40 @@ def test_commands_always_target_audio():
         hub = CoachHub("audio", "vision")
         try:
             hub.send_command("r")
+            hub.send_command("h")
+            hub.send_command("j")
             hub.send_correction(5, 1)
             hub.send_custom_word({"cw_action": "list"})
-            assert hub.audio.commands == ["r", (5, 1), {"cw_action": "list"}]
+            assert hub.audio.commands == ["r", "h", "j", (5, 1), {"cw_action": "list"}]
             assert hub.vision.commands == []
             hub._vision_packet({"type": "vision"})
             assert not hub.engine.snapshot()["audio_ready"]
+        finally:
+            hub.close()
+
+
+def test_combined_cue_sends_double_pulse_only_to_audio_board():
+    import time
+
+    with patch("live_dashboard.SerialHub", FakeReader):
+        clock_val = [0.0]
+        hub = CoachHub("audio", "vision")
+        hub.engine.clock = lambda: clock_val[0]
+        try:
+            for at in (0.0, 1.0, 2.0, 3.5):
+                clock_val[0] = at
+                hub._audio_packet(dict(
+                    type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
+                    profile="user1", obs=False,
+                ))
+                hub._vision_packet(dict(
+                    type="vision", schema=1, boot_id="b1", seq=int(at * 10),
+                    capture_ms=int(at * 1000), capture_age_ms=10, inference_ms=32,
+                    status="ready", state="turned_away", confidence=0.95,
+                ))
+            time.sleep(0.30)
+            assert hub.audio.commands.count("j") == 1
+            assert hub.vision.commands == []
         finally:
             hub.close()
 
