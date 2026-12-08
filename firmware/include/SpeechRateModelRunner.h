@@ -8,7 +8,7 @@ class SpeechRateModelRunner {
 
 public:
 
-    static constexpr size_t kTensorArenaSize = 24 * 1024;
+    static constexpr size_t kTensorArenaSize = 8 * 1024;
 
     bool begin();
 
