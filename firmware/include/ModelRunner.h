@@ -9,7 +9,7 @@ class ModelRunner {
 public:
     static constexpr size_t kNumClasses = 4;
     static constexpr size_t kEmbeddingDim = 64;
-    static constexpr size_t kTensorArenaSize = 96 * 1024;
+    static constexpr size_t kTensorArenaSize = 64 * 1024;
     static constexpr const char* kClassNames[kNumClasses] = {
         "silence", "speech", "uh", "um"
     };

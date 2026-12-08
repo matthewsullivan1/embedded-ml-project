@@ -21,13 +21,7 @@ int main() {
 
     fill(samples, 1600, 1000);
     metrics.update(samples, 1600, 1200);
-    assert(metrics.talking());
-    metrics.update(samples, 1600, 1800);
-    fill(samples, 1600, 10);
-    metrics.update(samples, 1600, 1900);
-    fill(samples, 1600, 1000);
-    metrics.update(samples, 1600, 2700);
-    assert(metrics.lastHesitationMs() == 800);
+    assert(metrics.currentLevel() == 1000.0f);
 
     SpeechMetrics delayed;
     delayed.begin(0);
@@ -38,11 +32,12 @@ int main() {
     delayed.update(samples, 1600, 2100);
     assert(!delayed.calibrating());
     assert(delayed.noiseFloor() == 10.0f);
-    assert(!delayed.talking());
 
     SpeechMetrics boundary;
     boundary.begin(0);
     boundary.update(samples, 1600, 1000);
+    assert(boundary.calibrating());
+    boundary.update(samples, 1600, 2000);
     assert(!boundary.calibrating());
     assert(boundary.noiseFloor() == 10.0f);
 

@@ -65,15 +65,18 @@ public:
 
 private:
     struct StepRecord {
-        float probs[ModelRunner::kNumClasses];
-        uint8_t label;
         float energy;
         float flux;
+        uint8_t label;
+        // History only needs the steady-speech predicate, not all four probabilities.
+        bool steadySpeech;
         bool uhEvent;
         bool umEvent;
         bool pauseEvent;
         bool earlyWarnEvent;
     };
+
+    static_assert(sizeof(StepRecord) <= 16, "Keep the 250-step history compact");
 
     StepRecord history_[kWindowSteps] = {};
     size_t writeIdx_ = 0;

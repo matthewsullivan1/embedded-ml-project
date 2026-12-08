@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <esp_heap_caps.h>
 
 #include "AudioConfig.h"
 #include "CoachingEngine.h"
@@ -16,6 +17,7 @@
 #include "PersonalPredictor.h"
 #include "SpeechCoach.h"
 #include "SpeechMetrics.h"
+#include "SpeechRateModelRunner.h"
 #include "WifiDashboard.h"
 
 Microphone microphone;
@@ -23,6 +25,7 @@ FeatureExtractor featureExtractor;
 SpeechMetrics speechMetrics;
 CoachingEngine coachingEngine;
 ModelRunner modelRunner;
+SpeechRateModelRunner speechRateModelRunner;
 PersonalAdapter personalAdapter;
 PersonalPredictor personalPredictor;
 OutcomeMatcher outcomeMatcher;
@@ -62,10 +65,8 @@ float dcOffsetEstimate = 0.0f;
 bool dcOffsetInitialized = false;
 
 // Shared lightweight acoustic snapshot written on Core 1 and read on Core 0
-volatile float g_livePaceSps = 0.0f;
 volatile float g_liveLoudness = 0.0f;
 volatile float g_noiseFloor = 0.0f;
-volatile bool g_metricsTalking = false;
 
 static CoachSnapshot g_lastSnap{};
 static bool g_hasSnap = false;
@@ -77,6 +78,30 @@ static uint32_t g_lastSpeechSampleMs = 0;
 
 static char g_serialLineBuf[128] = {};
 static size_t g_serialLineLen = 0;
+
+// Run from the inference task via serial command 'm', including during capture.
+static void printMemoryStats() {
+    constexpr uint32_t psramCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    constexpr uint32_t intCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+
+    Serial.printf(
+        "PSRAM | detected: %s | total: %zu | free: %zu | minimum: %zu | largest block: %zu bytes\n",
+        psramFound() ? "YES" : "NO",
+        heap_caps_get_total_size(psramCaps),
+        heap_caps_get_free_size(psramCaps),
+        heap_caps_get_minimum_free_size(psramCaps),
+        heap_caps_get_largest_free_block(psramCaps)
+    );
+    Serial.printf(
+        "RAM | internal free: %zu | KWS arena: %zu / %zu | speech rate arena: %zu / %zu | stack min free: %u bytes\n",
+        heap_caps_get_free_size(intCaps),
+        modelRunner.arenaUsedBytes(),
+        ModelRunner::kTensorArenaSize,
+        speechRateModelRunner.arenaUsedBytes(),
+        SpeechRateModelRunner::kTensorArenaSize,
+        static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr))
+    );
+}
 
 static bool parseJsonUintField(const char* json, const char* key, uint32_t& outVal) {
     if (!json || !key) return false;
@@ -264,6 +289,8 @@ static void dispatchCommand(char cmd) {
         );
     } else if (cmd == 'f' || cmd == 'F') {
         flushLearnedWeights(true);
+    } else if (cmd == 'm' || cmd == 'M') {
+        printMemoryStats();
     } else if ((cmd == 's' || cmd == 'S') && g_hasSnap) {
         speechCoach.printReport(g_lastSnap);
         const OutcomeStats& os = outcomeMatcher.stats();
@@ -291,7 +318,6 @@ static void handleSerialLine(const char* line) {
     if (!line || !line[0]) {
         return;
     }
-    // Single-character shortcuts work with or without Enter
     if (line[1] == '\0') {
         dispatchCommand(line[0]);
         return;
@@ -306,8 +332,11 @@ static void handleSerialLine(const char* line) {
                 if (parseJsonStringField(line, "word", word, sizeof(word))) {
                     personalAdapter.cancelCalibration();
                     if (!customFiller.startEnrollment(word)) {
-                        Serial.printf("@JSON {\"type\":\"cw_failed\",\"word\":\"%s\",\"reason\":\"%s\"}\n",
-                                      word, customFiller.enrollStatus().lastFailReason);
+                        Serial.printf(
+                            "@JSON {\"type\":\"cw_failed\",\"word\":\"%s\",\"reason\":\"%s\"}\n",
+                            word,
+                            customFiller.enrollStatus().lastFailReason
+                        );
                     }
                 }
             } else if (strcmp(cwAction, "cancel") == 0) {
@@ -397,7 +426,6 @@ static void handleSerialCommands() {
             continue;
         }
         if (g_serialLineLen == 0 && ch == 'c' && Serial.available() == 0) {
-            // Single 'c' keystroke without trailing "orrect ..." starts calibration immediately
             dispatchCommand('c');
             continue;
         }
@@ -444,10 +472,8 @@ static void inferenceTask(void* /*param*/) {
         }
 
         const uint32_t audioEndMs = g_snapshotAudioEndMs;
-        const float paceSps = g_livePaceSps;
         const float loudness = g_liveLoudness;
         const float noiseFloor = g_noiseFloor;
-        const bool isTalking = g_metricsTalking;
 
         uint32_t elapsedMs = 0;
         float rawPreFiller = 0.0f;
@@ -461,6 +487,15 @@ static void inferenceTask(void* /*param*/) {
                 }
             } else {
                 personalAdapter.adapt(baseProbs, embedding, finalProbs);
+
+                // Predict speaking pace via Matthew's lightweight ML speech-rate model on voiced frames
+                const bool isTalking = (finalProbs[0] < 0.45f);
+                float paceSps = 0.0f;
+                uint32_t rateElapsedMs = 0;
+                bool rateOk = false;
+                if (isTalking) {
+                    rateOk = speechRateModelRunner.predict(inferenceInput, paceSps, rateElapsedMs);
+                }
 
                 const float personalRisk = modelRunner.hasPreFillerHead()
                                                ? personalPredictor.predict(embedding, rawPreFiller)
@@ -482,8 +517,7 @@ static void inferenceTask(void* /*param*/) {
                     g_lastSnap.isVoiced && !g_lastSnap.ongoingFiller
                 );
 
-                // Record candidate events for post-session user correction:
-                // all confirmed fillers + periodically sampled normal-speech windows (so missed fillers can be corrected).
+                // Record candidate events for post-session user correction
                 uint32_t recordedEventId = 0;
                 if (g_lastSnap.newFillerEvent) {
                     recordedEventId = correctionHistory.recordEvent(
@@ -510,7 +544,7 @@ static void inferenceTask(void* /*param*/) {
                     g_lastSpeechSampleMs = audioEndMs;
                 }
 
-                // Delayed forecast-to-outcome pipeline (strictly causal: outcomes resolved only after horizon + grace)
+                // Delayed forecast-to-outcome pipeline (strictly causal)
                 if (modelRunner.hasPreFillerHead()) {
                     outcomeMatcher.recordVoiceActivity(audioEndMs, g_lastSnap.isVoiced);
 
@@ -529,7 +563,6 @@ static void inferenceTask(void* /*param*/) {
                     }
 
                     if (g_lastSnap.earlyWarning && !g_observationMode) {
-                        // A live coaching cue may prevent an upcoming filler; exclude affected horizons from auto-learning
                         outcomeMatcher.recordIntervention();
                     }
 
@@ -540,7 +573,6 @@ static void inferenceTask(void* /*param*/) {
                         modelRunner.modelFingerprint()
                     );
 
-                    // Store current forecast only if no filler is ongoing and frame is voiced
                     outcomeMatcher.enqueueForecast(
                         audioEndMs,
                         embedding,
@@ -553,11 +585,11 @@ static void inferenceTask(void* /*param*/) {
                     );
                 }
 
-                // Feed Mariska's per-profile CoachingEngine whenever the user is speaking
-                if (isTalking || finalProbs[0] < 0.45f) {
+                // Feed per-profile CoachingEngine using ML speech-rate predictions when speaking
+                if (rateOk && isTalking) {
                     if (coachingEngine.update(nowMs, paceSps, loudness)) {
                         Serial.printf(
-                            "CoachingEngine [%s]: saved 60s baseline (%.2f syl/s, loudness %.1f)\n",
+                            "CoachingEngine [%s]: saved 60s ML pace baseline (%.2f syl/s, loudness %.1f)\n",
                             g_activeProfile,
                             coachingEngine.baseline().syllablesPerSecond,
                             coachingEngine.baseline().loudness
@@ -593,20 +625,24 @@ static void inferenceTask(void* /*param*/) {
                 learning.outcomes = outcomeMatcher.stats();
                 learning.modelFingerprint = modelRunner.modelFingerprint();
 
+                const uint32_t totalInferenceMs = elapsedMs + rateElapsedMs;
+
                 wifiDashboard.updateTelemetry(
                     g_lastSnap,
                     finalProbs,
                     personalAdapter.status(),
                     pace,
                     learning,
-                    elapsedMs,
+                    totalInferenceMs,
                     microphone.getOverflowCount(),
                     modelRunner.hasPreFillerHead()
                 );
 
                 const char* label = ModelRunner::kClassNames[g_lastSnap.labelIdx];
                 const char* tag = "";
-                if (g_lastSnap.newFillerEvent) {
+                if (cw.detected) {
+                    tag = "  <-- CUSTOM FILLER";
+                } else if (g_lastSnap.newFillerEvent) {
                     tag = (g_lastSnap.labelIdx == 2) ? "  <-- FILLER (UH)" : "  <-- FILLER (UM)";
                 } else if (g_lastSnap.earlyWarning) {
                     tag = "  <-- EARLY WARNING (SLOW DOWN)";
@@ -620,8 +656,9 @@ static void inferenceTask(void* /*param*/) {
 
                 if (Serial && Serial.availableForWrite() >= 180) {
                     Serial.printf(
-                        "[%2lu ms|%s|%s|%s] %-7s %4.0f%% | pace:%3.1f | risk:%3.0f%%(b:%2.0f%%) | fluency:%3.0f (%s)%s\n",
+                        "[%2lu+%2lu ms|%s|%s|%s] %-7s %4.0f%% | pace:%3.1f | risk:%3.0f%%(b:%2.0f%%) | fluency:%3.0f (%s)%s\n",
                         static_cast<unsigned long>(elapsedMs),
+                        static_cast<unsigned long>(rateElapsedMs),
                         g_activeProfile,
                         personalAdapter.isCalibrated() ? "SGD " : "BASE",
                         g_observationMode ? "OBS" : "CUE",
@@ -635,7 +672,7 @@ static void inferenceTask(void* /*param*/) {
                         tag
                     );
                     Serial.printf(
-                        "@JSON {\"type\":\"step\",\"t_ms\":%lu,\"ms\":%lu,\"profile\":\"%s\",\"adapted\":%s,"
+                        "@JSON {\"type\":\"step\",\"t_ms\":%lu,\"ms\":%lu,\"rate_ms\":%lu,\"profile\":\"%s\",\"adapted\":%s,"
                         "\"obs\":%s,\"event_id\":%lu,\"label\":\"%s\",\"probs\":[%.3f,%.3f,%.3f,%.3f],"
                         "\"risk\":%.3f,\"base_risk\":%.3f,\"pers_risk\":%.3f,"
                         "\"pace\":%.2f,\"base_pace\":%.2f,\"has_base\":%s,\"pace_cal\":%s,\"pace_pct\":%u,"
@@ -645,7 +682,8 @@ static void inferenceTask(void* /*param*/) {
                         "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
                         "\"warns\":%u,\"pred_upd\":%lu,\"corr\":%lu,\"style\":\"%s\"}\n",
                         static_cast<unsigned long>(audioEndMs),
-                        static_cast<unsigned long>(elapsedMs),
+                        static_cast<unsigned long>(totalInferenceMs),
+                        static_cast<unsigned long>(rateElapsedMs),
                         g_activeProfile,
                         personalAdapter.isCalibrated() ? "true" : "false",
                         g_observationMode ? "true" : "false",
@@ -697,14 +735,21 @@ static void inferenceTask(void* /*param*/) {
 void setup() {
     Serial.begin(115200);
     delay(1500);
-    Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + Continual Self-Learning) ===");
+    Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + ML Speech Rate + Continual Self-Learning) ===");
 
     featureExtractor.begin();
     speechMetrics.begin(millis());
 
-    // Initialize model, profiles, and Wi-Fi BEFORE microphone so DMA never overflows
+    // Initialize models, profiles, and Wi-Fi BEFORE microphone so DMA never overflows
     if (!modelRunner.begin()) {
         Serial.println("Model initialization failed");
+        while (true) {
+            delay(1000);
+        }
+    }
+
+    if (!speechRateModelRunner.begin()) {
+        Serial.println("Speech rate model initialization failed");
         while (true) {
             delay(1000);
         }
@@ -720,7 +765,7 @@ void setup() {
     wifiDashboard.begin(dispatchCommand, handleCorrectionRequest, &correctionHistory);
     announceCustomWords();
 
-    xTaskCreatePinnedToCore(
+    const BaseType_t taskCreated = xTaskCreatePinnedToCore(
         inferenceTask,
         "InferenceTask",
         10240,
@@ -729,6 +774,12 @@ void setup() {
         &inferenceTaskHandle,
         0
     );
+    if (taskCreated != pdPASS) {
+        Serial.println("Inference task allocation failed: insufficient heap.");
+        while (true) {
+            delay(1000);
+        }
+    }
 
     // Give the Core-1 audio capture loop higher priority than inference so DMA never overflows
     vTaskPrioritySet(nullptr, 3);
@@ -749,8 +800,8 @@ void setup() {
 
     if (Serial && Serial.availableForWrite() >= 96) {
         Serial.println(
-            "Listening live (OBSERVATION mode)! Commands: [1/2/3] profile | [c] calibrate | [k] cancel cal | "
-            "[o] observe/cue | [f] save NVS | [r] reset | [s] report | label <id> <cls> | events"
+            "Listening live (OBSERVATION mode)! Commands: [1/2/3] profile | [c] calibrate | [k] cancel | "
+            "[p] 60s pace | [o] observe/cue | [f] save NVS | [m] memory | [r] reset | [s] report"
         );
     }
 }
@@ -774,7 +825,7 @@ void loop() {
         return;
     }
 
-    // Remove the XIAO PDM mic's constant DC offset before measuring room noise and syllable pace
+    // Remove the XIAO PDM mic's constant DC offset before measuring room noise and loudness
     if (!dcOffsetInitialized) {
         float sum = 0.0f;
         for (size_t i = 0; i < count; i++) {
@@ -793,10 +844,8 @@ void loop() {
     }
 
     speechMetrics.update(dcBlockedSamples, count, millis());
-    g_livePaceSps = speechMetrics.smoothedPace();
     g_liveLoudness = speechMetrics.currentLevel();
     g_noiseFloor = speechMetrics.noiseFloor();
-    g_metricsTalking = speechMetrics.talking();
 
     featureExtractor.process(samples, count);
 

@@ -53,7 +53,7 @@ bool PersonalAdapter::isValidInput(
 
 bool PersonalAdapter::weightsValid(const AdapterWeights& w) {
     for (size_t c = 0; c < kNumClasses; c++) {
-        if (!std::isfinite(w.b[c]) || fabsf(w.b[c]) > kMaxWeightAbs) {
+        if (!std::isfinite(w.b[c]) || fabsf(w.b[c]) > kMaxBiasAbs) {
             return false;
         }
         for (size_t j = 0; j < kEmbDim; j++) {
@@ -470,19 +470,26 @@ bool PersonalAdapter::trainCandidateSGD(
         }
 
         float regLoss = 0.0f;
+        float bMean = 0.0f;
         for (size_t c = 0; c < kNumClasses; c++) {
             const float bVal = outCandidate.b[c];
             regLoss += bVal * bVal;
             outCandidate.b[c] = clampWeight(
                 bVal - kSgdLearningRate * (gradB[c] + kSgdL2Decay * bVal),
-                kMaxWeightAbs
+                kMaxBiasAbs
             );
+            bMean += outCandidate.b[c];
             for (size_t j = 0; j < kEmbDim; j++) {
                 const float w = outCandidate.W[c][j];
                 regLoss += w * w;
                 const float g = gradW[c][j] + kSgdL2Decay * w;
                 outCandidate.W[c][j] = clampWeight(w - kSgdLearningRate * g, kMaxWeightAbs);
             }
+        }
+        // Zero-mean center class biases so calibration cannot drift into global filler bias
+        bMean /= static_cast<float>(kNumClasses);
+        for (size_t c = 0; c < kNumClasses; c++) {
+            outCandidate.b[c] = clampWeight(outCandidate.b[c] - bMean, kMaxBiasAbs);
         }
 
         const float totalLoss = ceLoss * invN + 0.5f * kSgdL2Decay * regLoss;
@@ -496,6 +503,31 @@ bool PersonalAdapter::trainCandidateSGD(
     }
 
     if (!weightsValid(outCandidate)) {
+        return false;
+    }
+
+    // Sanity check: candidate must not collapse normal speech recall into fillers
+    size_t speechTotal = 0;
+    size_t speechCorrect = 0;
+    for (size_t n = 0; n < calSampleCount_; n++) {
+        const CalibrationSample& s = calBuffer_[n];
+        if (s.label != 1) continue;
+        speechTotal++;
+        for (size_t c = 0; c < kNumClasses; c++) {
+            float dot = outCandidate.b[c];
+            for (size_t j = 0; j < kEmbDim; j++) {
+                dot += outCandidate.W[c][j] * s.normEmb[j];
+            }
+            logits[c] = s.baseLogits[c] + dot;
+        }
+        computeSoftmax(logits, probs);
+        size_t bestC = 0;
+        for (size_t c = 1; c < kNumClasses; c++) {
+            if (probs[c] > probs[bestC]) bestC = c;
+        }
+        if (bestC == 1) speechCorrect++;
+    }
+    if (speechTotal > 0 && speechCorrect * 8 < speechTotal * 5) {
         return false;
     }
 
@@ -735,7 +767,7 @@ bool PersonalAdapter::learnFromCorrection(
         for (size_t c = 0; c < kNumClasses; c++) {
             candidate.b[c] = clampWeight(
                 candidate.b[c] - learningRate * clipScale * gradB[c],
-                kMaxWeightAbs
+                kMaxBiasAbs
             );
             for (size_t j = 0; j < kEmbDim; j++) {
                 candidate.W[c][j] = clampWeight(

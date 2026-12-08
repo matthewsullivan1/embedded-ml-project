@@ -45,11 +45,12 @@ public:
 
     static constexpr float kSilenceGateThresh = 0.45f;
     static constexpr float kDuplicateCosineThresh = 0.992f;
-    static constexpr float kMaxWeightAbs = 5.0f;
+    static constexpr float kMaxWeightAbs = 2.5f;
+    static constexpr float kMaxBiasAbs = 0.65f;
 
-    // On-device residual SGD backpropagation hyperparameters (benchmarked across 19 unseen shows)
-    static constexpr size_t kSgdEpochs = 80;
-    static constexpr float kSgdLearningRate = 0.35f;
+    // On-device residual SGD backpropagation hyperparameters (regularized to prevent bias hijack)
+    static constexpr size_t kSgdEpochs = 70;
+    static constexpr float kSgdLearningRate = 0.30f;
     static constexpr float kSgdL2Decay = 0.15f;
 
     // Conservative continual-learning hyperparameters for confirmed user corrections
@@ -107,7 +108,7 @@ public:
 
 private:
     static constexpr uint32_t kBlobMagic = 0x50414450u;  // "PADP"
-    static constexpr uint16_t kBlobSchemaVersion = 2u;
+    static constexpr uint16_t kBlobSchemaVersion = 3u;
 
     struct AdapterWeights {
         float W[kNumClasses][kEmbDim];

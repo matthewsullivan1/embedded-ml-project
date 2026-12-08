@@ -139,7 +139,7 @@ CoachSnapshot SpeechCoach::update(
     float speechFluxSum = 0.0f;
     size_t steadySpeechCount = 0;
     for (size_t i = 0; i < count_; i++) {
-        if (history_[i].label == 1 && history_[i].probs[1] >= 0.65f) {
+        if (history_[i].steadySpeech) {
             speechFluxSum += history_[i].flux;
             steadySpeechCount++;
         }
@@ -212,7 +212,7 @@ CoachSnapshot SpeechCoach::update(
 
     // 5. Append step to the 60-second rolling ring buffer
     StepRecord rec{};
-    memcpy(rec.probs, probs, sizeof(rec.probs));
+    rec.steadySpeech = (displayLabel == 1 && probs[1] >= 0.65f);
     rec.label = displayLabel;
     rec.energy = energy;
     rec.flux = flux;
@@ -249,7 +249,7 @@ CoachSnapshot SpeechCoach::update(
             voicedSteps++;
         }
         // Only measure loudness/pitch expressiveness inside pure steady speech (no silence-edge drops!)
-        if (r.label == 1 && r.probs[1] >= 0.65f) {
+        if (r.steadySpeech) {
             pureSpeechSteps++;
             eSum += r.energy;
             eSqSum += r.energy * r.energy;

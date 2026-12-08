@@ -71,7 +71,7 @@ bool ModelRunner::begin() {
     }
 
     g_inputTensor = g_interpreter->input(0);
-    arenaUsed_ = g_interpreter->arena_used_bytes();
+
 
     const size_t expectedInputBytes =
         AudioConfig::FEATURE_FRAME_COUNT * AudioConfig::MFCC_COUNT * sizeof(float);
@@ -113,7 +113,9 @@ bool ModelRunner::begin() {
 
     hasPreFillerHead_ = (g_preFillerTensor != nullptr);
     modelFingerprint_ = computeModelFingerprint(g_model_data, g_model_data_len);
+    arenaUsed_ = g_interpreter->arena_used_bytes();
     initialized_ = true;
+    
     Serial.printf(
         "Model ready | size: %zu bytes | fp: 0x%08lx | arena used: %zu / %zu bytes | outputs: probs(4) + %semb(64)\n",
         g_model_data_len,
@@ -122,6 +124,8 @@ bool ModelRunner::begin() {
         kTensorArenaSize,
         hasPreFillerHead_ ? "pre_filler(1) + " : ""
     );
+
+
     return true;
 }
 

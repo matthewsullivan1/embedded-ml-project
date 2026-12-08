@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,7 @@ public:
     explicit operator bool() const { return false; }
     int availableForWrite() const { return 256; }
     int printf(const char*, ...) const { return 0; }
+    int print(const char*) const { return 0; }
     int println(const char* = "") const { return 0; }
 };
 
