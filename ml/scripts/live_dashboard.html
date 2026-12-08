@@ -28,7 +28,7 @@ main{overflow:auto;padding:20px 24px 24px;display:flex;flex-direction:column;min
 h1{font:600 30px/1.1 var(--f);letter-spacing:-.03em}.ph p{color:var(--mute);margin-top:4px;font-size:13px}
 .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:99px;background:rgba(189,165,255,.08);font:500 12px var(--m);letter-spacing:.06em;color:var(--l2);white-space:nowrap}
 .pill i{width:6px;height:6px;border-radius:50%;background:var(--p3);box-shadow:0 0 8px var(--p3)}
-.card{border-radius:22px;padding:16px 18px;background:linear-gradient(160deg,rgba(45,27,74,.78),rgba(27,14,46,.72));backdrop-filter:blur(18px);box-shadow:inset 0 1px 0 rgba(217,204,255,.13),inset 0 0 0 1px rgba(189,165,255,.07),0 14px 34px rgba(0,0,0,.35)}
+.card{border-radius:22px;padding:16px 18px;background:linear-gradient(160deg,rgba(31,20,52,.94),rgba(17,11,30,.94));box-shadow:inset 0 1px 0 rgba(217,204,255,.12),inset 0 0 0 1px rgba(189,165,255,.09),0 10px 26px rgba(0,0,0,.35)}
 .card h2{font:600 15px var(--f);letter-spacing:-.01em;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
 .lb{font:500 12px var(--f);color:var(--mute);letter-spacing:.02em}.mono{font-family:var(--m);font-size:12px;color:var(--l1)}
 .big{font:500 34px/1 var(--f);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
@@ -45,7 +45,7 @@ h1{font:600 30px/1.1 var(--f);letter-spacing:-.03em}.ph p{color:var(--mute);marg
 .extra{grid-area:extra;display:grid;gap:12px}
 .rs{grid-area:side;display:flex;flex-direction:column;gap:14px}.rs .card{flex:none}
 .mg{display:grid;grid-template-columns:1fr 1fr;gap:16px 10px}.mg>div{display:grid;gap:6px}
-.pr{display:grid;grid-template-columns:44px 1fr 24px;gap:10px;align-items:center;padding:5px 0}.pr b{font-weight:500}.pr em{font:500 12px var(--m);font-style:normal;text-align:right}
+.pr{display:grid;grid-template-columns:76px 1fr 28px;gap:10px;align-items:center;padding:5px 0}.pr b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pr em{font:500 12px var(--m);font-style:normal;text-align:right}
 .bar{height:5px;border-radius:9px;background:rgba(189,165,255,.12);overflow:hidden;position:relative}.bar i{display:block;height:100%;width:0;border-radius:9px;background:linear-gradient(90deg,var(--p1),var(--l1));box-shadow:0 0 10px var(--p3)}
 .cmp{position:relative;margin:12px 0 6px;height:8px;border-radius:9px;background:rgba(189,165,255,.12)}.cmp i{position:absolute;left:0;top:0;bottom:0;border-radius:9px;background:linear-gradient(90deg,var(--p1),var(--l1));box-shadow:0 0 10px var(--p3);transition:width .4s}.cmp s{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--l3);border-radius:2px}
 .note{font-size:12px;color:var(--l2)}
@@ -78,7 +78,7 @@ body{padding:10px;background:radial-gradient(75% 55% at 15% -5%,rgba(111,66,255,
 h1{font:400 44px/1 var(--serif);letter-spacing:-.01em}.card h2{font:400 22px/1.1 var(--serif);letter-spacing:0}
 .hint{font:italic 400 16px var(--serif);color:var(--l2)}.pc input{font:400 24px var(--serif)}
 .ni.on{background:#f3edff;color:#1b0f33;box-shadow:0 6px 22px rgba(111,66,255,.35)}
-.card{background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.03));backdrop-filter:blur(22px);box-shadow:inset 0 1px 0 rgba(255,255,255,.13),inset 0 0 0 1px rgba(190,165,255,.12),0 18px 40px rgba(0,0,0,.35)}
+.card{background:linear-gradient(160deg,rgba(31,20,52,.94),rgba(17,11,30,.94));box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 0 0 1px rgba(190,165,255,.12),0 10px 28px rgba(0,0,0,.35)}
 .stage{background:radial-gradient(55% 50% at 50% 62%,rgba(124,70,255,.32),transparent 72%),radial-gradient(40% 30% at 50% 16%,rgba(200,110,255,.2),transparent 70%),#0a0612}
 .pbtn{height:48px;padding:0 28px;border:0;border-radius:99px;background:#fff;color:#1b0f33;box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.5)}.pbtn:hover{filter:none;background:#efe8ff}
 .gbtn{border-radius:99px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(190,165,255,.28)}.gbtn:hover:not(:disabled){background:rgba(255,255,255,.15)}.ctl .gbtn{height:48px;padding:0 22px}
@@ -116,7 +116,7 @@ body{padding:10px;background:radial-gradient(55% 45% at 6% 0,rgba(111,66,255,.42
 .hi{display:block;font:400 14px var(--f);color:var(--mute);margin-bottom:6px}
 h1{font:400 54px/.98 var(--serif);letter-spacing:-.015em}.ph p{margin-top:10px;font-size:14px;color:var(--mute);max-width:46ch}
 .pill{box-shadow:inset 0 0 0 1px rgba(200,180,255,.35);font-family:var(--f);letter-spacing:0;text-transform:none}
-.card{border-radius:26px;background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.015));backdrop-filter:blur(24px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 20px 50px rgba(0,0,0,.55)}
+.card{border-radius:24px;background:linear-gradient(160deg,rgba(28,18,48,.94),rgba(14,9,25,.96));box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 12px 30px rgba(0,0,0,.45)}
 .rs .card:nth-child(1){background:radial-gradient(75% 90% at 100% 0,rgba(140,80,255,.34),transparent 70%),linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015))}
 .rs .card:nth-child(2){background:radial-gradient(70% 80% at 0 100%,rgba(60,150,120,.3),transparent 70%),linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015))}
 .rs .card:nth-child(3){background:radial-gradient(75% 90% at 100% 100%,rgba(70,90,210,.36),transparent 70%),linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015))}
@@ -179,14 +179,22 @@ details.card.confidence-details{padding:16px 18px}
 @media(max-width:860px){.live,.live.offline{grid-template-areas:"stage" "ctl" "side" "extra";grid-template-rows:none}.stage{min-height:280px}.ctl{align-items:stretch}.ctl .session-intro{flex-basis:100%}.ctl .sp{display:none}.ctl #infBtn{flex-basis:100%}}
 @media(max-width:380px){.stage{min-height:240px}.stage.is-offline{min-height:180px}.stage .hint{position:absolute;bottom:14px;left:0;right:0;margin:0;font-size:14px}.stage canvas{max-width:100%}}
 .sl-btns{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
-.sl-btn{border:1px solid rgba(189,165,255,.18);background:rgba(189,165,255,.07);color:var(--l2);padding:6px 11px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer}
-.sl-btn:hover{background:rgba(135,92,255,.22);color:#fff}
-.sl-btn.on{background:linear-gradient(135deg,rgba(135,92,255,.55),rgba(111,66,255,.3));border-color:rgba(217,204,255,.45);color:#fff}
-.sl-btn.sm{padding:3px 7px;font-size:11px;border-radius:7px}
+.sl-btn{border:1px solid rgba(189,165,255,.22);background:rgba(189,165,255,.08);color:var(--l2);padding:7px 12px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;transition:background-color 120ms ease}
+.sl-btn:hover:not(:disabled){background:rgba(135,92,255,.28);color:#fff}
+.sl-btn:disabled{opacity:.4;cursor:not-allowed}
+.sl-btn.on{background:linear-gradient(135deg,rgba(135,92,255,.65),rgba(111,66,255,.35));border-color:rgba(217,204,255,.5);color:#fff}
+.sl-btn.sm{padding:4px 8px;font-size:11px;border-radius:7px}
+.sl-btn.danger{border-color:rgba(255,136,155,.35);color:#ffb4c2}
 .sl-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
 .sl-table th,.sl-table td{padding:6px 6px;border-bottom:1px solid rgba(189,165,255,.1);text-align:left}
 .sl-table th{color:var(--mute);font-size:11px;font-weight:600}
-.sl-log{margin-top:10px;padding:10px;border-radius:12px;background:rgba(8,5,14,.65);border:1px solid rgba(189,165,255,.1);font:500 11px/1.55 var(--m);color:var(--l2);max-height:140px;overflow-y:auto}
+.sl-log{margin-top:10px;padding:10px;border-radius:12px;background:rgba(8,5,14,.75);border:1px solid rgba(189,165,255,.12);font:500 11px/1.55 var(--m);color:var(--l2);max-height:130px;overflow-y:auto}
+.cw-row{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.cw-row .inp{flex:1;height:38px}
+.cw-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(189,165,255,.12);margin-top:8px}
+.cw-word{font-weight:600;font-size:14px;color:#fff}
+.cw-meta{font:500 11px var(--m);color:var(--mute)}
+.cal-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%}
 </style></head><body>
 <div class="app">
 <aside class="side"><div class="logo"><i></i>Fluent</div>
@@ -195,7 +203,7 @@ details.card.confidence-details{padding:16px 18px}
 <button class="ni" aria-current="false" data-route="voice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>My Voice</span></button>
 <button class="ni" aria-current="false" data-route="practice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/></svg><span>Practice</span></button></nav>
 <div class="sf"><div class="dev"><b id="devDot"></b><span id="devTxt"></span></div>
-<button id="prof" class="prof" aria-label="Active device profile" disabled><span class="av" id="av">—</span><span><strong id="pn"></strong><small>Device profile</small></span></button></div></aside>
+<button id="prof" class="prof" aria-label="Active device profile"><span class="av" id="av">—</span><span><strong id="pn"></strong><small>Device profile</small></span></button></div></aside>
 <main>
 <section id="page-live" class="page on">
 <header class="ph"><div><span class="hi" id="hi"></span><h1>Live Studio</h1><p>Listening for speech patterns in real time</p></div><span class="pill"><i></i><span id="modePill"></span></span>
@@ -222,35 +230,37 @@ details.card.confidence-details{padding:16px 18px}
 <details class="card confidence-details"><summary>Model diagnostics</summary><div class="confidence-row"><span>Silence</span><div class="bar" id="confidence-silence-bar" role="progressbar" aria-label="Silence confidence" aria-valuemin="0" aria-valuemax="100"><i></i></div><output id="confidence-silence">—</output></div><div class="confidence-row"><span>Speech</span><div class="bar" id="confidence-speech-bar" role="progressbar" aria-label="Speech confidence" aria-valuemin="0" aria-valuemax="100"><i></i></div><output id="confidence-speech">—</output></div><div class="confidence-row"><span>Uh</span><div class="bar" id="confidence-uh-bar" role="progressbar" aria-label="Uh confidence" aria-valuemin="0" aria-valuemax="100"><i></i></div><output id="confidence-uh">—</output></div><div class="confidence-row"><span>Um</span><div class="bar" id="confidence-um-bar" role="progressbar" aria-label="Um confidence" aria-valuemin="0" aria-valuemax="100"><i></i></div><output id="confidence-um">—</output></div><p class="note confidence-note">Model probabilities, not filler detections.</p></details>
 </div></div></section>
 
-<section id="page-voice" class="page"><header class="ph"><div><h1>My Voice</h1><p>Device status and local practice preferences</p></div></header>
+<section id="page-voice" class="page"><header class="ph"><div><h1>My Voice</h1><p>Personalize filler words, voice adaptation, and on-device learning</p></div></header>
 <div class="vg"><div class="vc">
 <div class="card"><h2>Profile</h2><div class="chips" id="chips"></div><div class="pc"><span class="av" id="av2">—</span><input id="pName" aria-label="Device profile name" maxlength="40" readonly></div>
-<div class="er"><label class="lb" for="pLang">Native language</label><select id="pLang" class="sel"><option>French</option><option>Spanish</option><option>Mandarin</option><option>Arabic</option><option>English</option><option>Other</option></select></div>
+<div class="er"><label class="lb" for="pLang">Native language</label><select id="pLang" class="sel"><option>English</option><option>Nepali</option><option>Hindi</option><option>French</option><option>Spanish</option><option>Mandarin</option><option>Arabic</option><option>Other</option></select></div>
 <div class="er"><label class="lb" for="pGoal">Speaking goal</label><select id="pGoal" class="sel"><option>Present with more ease</option><option>Speak up in meetings</option><option>Everyday conversation</option><option>Job interviews</option></select></div>
-<div class="er"><label class="lb" for="pCom">English comfort</label><select id="pCom" class="sel"><option>Comfortable and growing</option><option>Confident in most situations</option><option>Building confidence</option><option>Prefer not to say</option></select></div><p class="note">These preferences stay in this browser; they do not change the device model.</p></div>
-<div class="card"><h2>Personalization</h2>
-<div class="er"><span class="lb">Voice adaptation</span><span class="mono" id="personalStatus">Waiting for device</span></div>
-<div class="er"><span class="lb">Correction learning</span><span class="mono" id="slCorrStatus">Waiting for device</span></div>
-<div class="er"><span class="lb">Predictor learning</span><span class="mono" id="slPredStatus">Waiting for device</span></div>
-<div class="er"><span class="lb">Learning mode</span><span class="mono" id="slObsStatus">Waiting for device</span></div>
-<div class="er"><span class="lb">Preq. Brier (base)</span><span class="mono" id="slBrierStatus">—</span></div>
-<div class="sl-btns" aria-label="Device profile and self-learning controls">
-<button type="button" class="sl-btn" id="slU1" data-sl-profile="1">User 1</button>
-<button type="button" class="sl-btn" id="slU2" data-sl-profile="2">User 2</button>
-<button type="button" class="sl-btn" id="slU3" data-sl-profile="3">User 3</button>
-<button type="button" class="sl-btn" id="slObsBtn" data-sl-cmd="o">Toggle observe</button>
-<button type="button" class="sl-btn" id="slCancelCal" data-sl-cmd="k">Cancel cal</button>
-<button type="button" class="sl-btn" id="slSaveNvs" data-sl-cmd="f">Save NVS</button>
-<button type="button" class="sl-btn" id="slResetProf" data-sl-cmd="r">Reset profile</button>
-</div></div>
+<div class="er"><label class="lb" for="pCom">English comfort</label><select id="pCom" class="sel"><option>Comfortable and growing</option><option>Confident in most situations</option><option>Building confidence</option><option>Prefer not to say</option></select></div><p class="note">Profile switching updates the ESP32 NVS profile; preferences above stay in this browser.</p></div>
+<div class="card"><h2>Custom filler words <span class="mono" id="cwCount">0 / 3</span></h2>
+<p class="note" style="margin-bottom:10px">Type any personal filler (e.g. "ani", "like", "basically"), record 5 repetitions plus brief normal speech, and the ESP32 tracks it live on-device.</p>
+<div class="cw-row"><input id="cwInput" class="inp" maxlength="15" placeholder="e.g. ani, like, basically" aria-label="Custom filler word"><button type="button" id="cwEnrollBtn" class="pbtn sm" disabled>Enroll word</button><button type="button" id="cwCancelBtn" class="sl-btn" hidden>Cancel</button></div>
+<div id="cwStep" class="cal-step" role="status" aria-live="polite">Connect your ESP32, type a word, and click Enroll word.</div>
+<div id="cwList"></div></div>
 <div class="card"><h2>Post-session corrections &amp; learning log</h2>
 <table class="sl-table"><thead><tr><th>ID</th><th>Time</th><th>Predicted</th><th>Correct on-device</th></tr></thead>
 <tbody id="slCandBody"><tr><td colspan="4" class="lb">Speak into the ESP32 mic to record candidate windows.</td></tr></tbody></table>
 <div id="slLogBox" class="sl-log">Waiting for on-device learning events...</div></div></div>
 <div class="vc"><div class="card cal"><h2 style="margin:0;justify-content:center">Voice adaptation</h2><div class="orb"><b>ESP</b><span>32-S3</span></div>
-<div><span class="lb">Personal baseline</span><div class="big" id="vB">—</div><span class="lb">Not in USB telemetry · <b id="vL">—</b></span></div>
+<div><span class="lb">Personal baseline</span><div class="big" id="vB">—</div><span class="lb" id="vBaseNote">Not in USB telemetry · <b id="vL">—</b></span></div>
 <div class="adapt-guide" aria-labelledby="adapt-guide-title"><h3 id="adapt-guide-title">How to adapt your voice</h3><ol><li>Stay quiet until the first step completes.</li><li>Talk normally without fillers.</li><li>Say ‘uh’ or ‘ehh’ repeatedly.</li><li>Say ‘um’ or ‘umm’ repeatedly.</li></ol></div>
-<button id="cal" class="pbtn" disabled>Adapt to My Voice</button><div id="calStep" class="cal-step" role="status" aria-live="polite">Connect your ESP32 to begin.</div><p id="calStatus" class="cal-status" role="status">Connect the ESP32 to adapt your voice.</p></div>
+<div class="cal-actions"><button id="cal" class="pbtn" disabled>Adapt to My Voice</button><button type="button" id="calCancelBtn" class="gbtn" disabled>Cancel</button><button type="button" id="paceCalBtn" class="gbtn" disabled>Calibrate Pace (60s)</button></div>
+<div id="calStep" class="cal-step" role="status" aria-live="polite">Connect your ESP32 to begin.</div><p id="calStatus" class="cal-status" role="status">Connect the ESP32 to adapt your voice.</p></div>
+<div class="card"><h2>On-device self-learning</h2>
+<div class="er"><span class="lb">Voice adaptation</span><span class="mono" id="personalStatus">Waiting for device</span></div>
+<div class="er"><span class="lb">Correction learning</span><span class="mono" id="slCorrStatus">Waiting for device</span></div>
+<div class="er"><span class="lb">Predictor learning</span><span class="mono" id="slPredStatus">Waiting for device</span></div>
+<div class="er"><span class="lb">Learning mode</span><span class="mono" id="slObsStatus">Waiting for device</span></div>
+<div class="er"><span class="lb">Preq. Brier (base)</span><span class="mono" id="slBrierStatus">—</span></div>
+<div class="sl-btns" aria-label="Self-learning device controls">
+<button type="button" class="sl-btn" id="slObsBtn" data-sl-cmd="o">Toggle observe</button>
+<button type="button" class="sl-btn" id="slSaveNvs" data-sl-cmd="f">Save NVS</button>
+<button type="button" class="sl-btn danger" id="slResetProf" data-sl-cmd="r">Reset profile</button>
+</div></div>
 <div class="m4"><div class="card"><span class="lb">Most frequent</span><div class="big" id="vMost">—</div></div><div class="card"><span class="lb">Visual pop at</span><div class="big" id="vT">5</div></div><div class="card"><span class="lb">Device sensitivity</span><div class="big" style="font-size:20px;padding-top:6px">Firmware</div></div><div class="card"><span class="lb">Sessions saved here</span><div class="big" id="vS">0</div></div></div></div></div></section>
 
 <section id="page-practice" class="page"><header class="ph"><div><h1>Practice</h1><p>Choose a speaking exercise</p></div></header><div class="pg" id="pg"></div></section>
@@ -269,7 +279,7 @@ const EX=[['Intentional Pause','60 sec','Replace a habitual filler with a delibe
 const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:false,threshold:5,intensity:66,endpoint:'',sessions:0,
 profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
 live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0},prompt:DP,target:0}};
-let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer;
+let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer,lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
 const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
 const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};
@@ -281,7 +291,10 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('show');clearTimeout(toastH);toastH=setTimeout(()=>e.classList.remove('show'),2600)}
 function setRoute(r){if(!ROUTES.includes(r))r='live';state.route=r;$$('.page').forEach(p=>p.classList.toggle('on',p.id==='page-'+r));$$('.ni').forEach(n=>{const on=n.dataset.route===r;n.classList.toggle('on',on);n.setAttribute('aria-current',on?'page':'false')});if(r==='live'){renderLive();requestAnimationFrame(()=>E.resize())}if(r==='voice')renderVoice();save()}
 function renderRoute(){state.route==='voice'?renderVoice():state.route==='live'?renderLive():0}
-function renderShell(){const p=prof(),ok=state.connected&&!state.simulation;$('#pn').textContent=p.name;{const h=new Date().getHours();$('#hi').textContent=(h<5||h>=18?'Good evening':h<12?'Good morning':'Good afternoon')+', '+p.name.split(' ')[0]}$('#av').textContent=ini(p.name);
+function renderShell(){const p=prof(),ok=state.connected&&!state.simulation;
+const key=`${p.name}|${ok}|${state.simulation}|${state.haptic}|${state.intensity}|${state.threshold}`;
+if(key===lastShellKey)return;lastShellKey=key;
+$('#pn').textContent=p.name;{const h=new Date().getHours();$('#hi').textContent=(h<5||h>=18?'Good evening':h<12?'Good morning':'Good afternoon')+', '+p.name.split(' ')[0]}$('#av').textContent=ini(p.name);
 $('#devDot').className=ok?'ok':state.simulation?'':'off';$('#devTxt').textContent=state.simulation?'SIMULATION':ok?'ESP32 CONNECTED':'DEVICE OFFLINE';
 $('#modePill').textContent=state.simulation?'SIMULATION ACTIVE':ok?'DEVICE LIVE':'DEVICE OFFLINE';$('#src').textContent=state.simulation?'Simulated speech':ok?'ESP32 · class confidence':'Waiting for ESP32';
 $('#swSim').checked=state.simulation;$('#swHap').checked=state.haptic;$('#ep').value=state.endpoint;$('#rInt').value=state.intensity;$('#intV').textContent=state.intensity+'%';$('#rThr').value=state.threshold;$('#thrV').textContent=state.threshold+' fillers'}
@@ -291,14 +304,39 @@ $('#sessionPrompt').textContent=L.prompt;$('#connectionHelp').textContent=state.
 $('#sessionState').textContent=L.running?'Session in progress.':L.elapsed?'Session paused. Resume or end when ready.':'No session started yet.';
 const T=L.target;$('#mT').textContent=fmt(L.elapsed);$('#stT').textContent=T?fmt(T-L.elapsed)+' left':fmt(L.elapsed);const pg=$('#prog');pg.hidden=!T;if(T)pg.firstChild.style.width=Math.min(100,L.elapsed/T*100)+'%';$('#mF').textContent=L.total;$('#mR').innerHTML=fpm.toFixed(1)+'<small style="font-size:12px;color:var(--mute)"> / min</small>';$('#mH').textContent=L.haptics;
 const off=!state.connected;$('#hint').textContent=off?'Connect the ESP32 over USB to see live events.':L.running?'Keep speaking. Find your natural rhythm.':L.elapsed?'Paused. Resume when you are ready.':L.prompt===DP?'Press start to track a session. Device detections are live.':'Your prompt is ready above. Press Start session.';
-const mx=Math.max(1,...Object.values(L.counts));$('#pats').innerHTML=Object.entries(L.counts).map(([k,v])=>`<div class="pr"><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><div class="bar"><i style="width:${v/mx*100}%"></i></div><em>${v}</em></div>`).join('');
-$('#bV').textContent='';$('#bV2').textContent='—';$('#cV').textContent=devicePace===null?'—':devicePace.toFixed(2);$('#cN').textContent='Baseline not in USB telemetry.';
+const patsKey=JSON.stringify(L.counts);
+if(patsKey!==lastPatsKey){lastPatsKey=patsKey;const mx=Math.max(1,...Object.values(L.counts));$('#pats').innerHTML=Object.entries(L.counts).map(([k,v])=>`<div class="pr"><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><div class="bar"><i style="width:${v/mx*100}%"></i></div><em>${v}</em></div>`).join('')}
+$('#bV').textContent=devicePaceCal?`calibrating ${devicePacePct}%`:'';
+$('#bV2').textContent=devicePaceCal?`${devicePacePct}%`:deviceHasBase&&deviceBasePace!==null?deviceBasePace.toFixed(1):'—';
+$('#cV').textContent=devicePace===null?'—':devicePace.toFixed(2);
+const cmp=$('.cmp');
+if(deviceHasBase&&deviceBasePace>0&&devicePace!==null){cmp.hidden=false;$('#cF').style.width=Math.min(100,Math.max(4,(devicePace/(deviceBasePace*1.6))*100))+'%';$('#cM').style.left=(100/1.6)+'%';$('#cN').textContent=`Personal baseline ${deviceBasePace.toFixed(1)} syl/s`}
+else if(devicePaceCal){cmp.hidden=true;$('#cN').textContent=`Calibrating speaking pace baseline (${devicePacePct}%)...`}
+else{cmp.hidden=true;$('#cN').textContent='Baseline not in USB telemetry.'}
 $('#go').textContent=L.running?'Pause':L.elapsed?'Resume session':'Start session';$('#end').hidden=!L.elapsed&&!L.running;
-$('#infL').innerHTML=(inf.length?inf:[{t:'00:00',e:'Listening',c:'—'}]).slice(0,8).map(i=>`<div class="ir"><span class="mono">${esc(i.t)}</span><span>${esc(i.e)}</span><span class="mono">${esc(i.c)}</span></div>`).join('');
+const infKey=JSON.stringify(inf);
+if(infKey!==lastInfKey){lastInfKey=infKey;$('#infL').innerHTML=(inf.length?inf:[{t:'00:00',e:'Listening',c:'—'}]).slice(0,8).map(i=>`<div class="ir"><span class="mono">${esc(i.t)}</span><span>${esc(i.e)}</span><span class="mono">${esc(i.c)}</span></div>`).join('')}
 E.sync(state)}
-function renderVoice(){const p=prof();$('#chips').innerHTML=`<span class="chip on">${esc(p.name)}</span>`;
-$('#av2').textContent=ini(p.name);$('#pName').value=p.name;$('#pLang').value=p.lang;$('#pGoal').value=p.goal;$('#pCom').value=p.com;
-$('#vB').textContent='—';$('#vL').textContent='—';$('#vT').textContent='5';$('#vS').textContent=state.sessions;$('#personalStatus').textContent=state.connected?(deviceAdapted?'Active':'General model'):'Waiting for device';$('#vMost').textContent=deviceCounts.uh+deviceCounts.um===0?'—':deviceCounts.uh>=deviceCounts.um?'uh':'um';$('#cal').disabled=!state.connected||calibrationState==='requested'||calibrationState==='progress';$('#calStep').textContent=calibrationState==='progress'?calibrationMessage:calibrationState==='requested'?'Waiting for the first instruction from the ESP32…':state.connected?'Press Adapt to My Voice to begin.':'Connect your ESP32 to begin.';$('#calStatus').textContent=calibrationState==='progress'?'Follow the current instruction until the ESP32 advances.':calibrationMessage||(state.connected?'Follow the four steps above to adapt your voice.':'Connect the ESP32 to adapt your voice.')}
+function renderVoice(){const p=prof();
+const activeNum=p.name==='user2'?'2':p.name==='user3'?'3':'1';
+const chipsKey=`${p.name}|${state.connected}`;
+if(chipsKey!==lastVoiceChipsKey){lastVoiceChipsKey=chipsKey;$('#chips').innerHTML=['1','2','3'].map(n=>`<button type="button" class="chip${activeNum===n?' on':''}" data-sl-profile="${n}"${state.connected?'':' disabled'}>user${n}</button>`).join('')}
+$('#av2').textContent=ini(p.name);$('#pName').value=p.name;
+if(document.activeElement!==$('#pLang'))$('#pLang').value=p.lang;
+if(document.activeElement!==$('#pGoal'))$('#pGoal').value=p.goal;
+if(document.activeElement!==$('#pCom'))$('#pCom').value=p.com;
+$('#vB').textContent=devicePaceCal?`${devicePacePct}%`:deviceHasBase&&deviceBasePace!==null?deviceBasePace.toFixed(1)+' syl/s':'—';
+$('#vL').textContent=devicePace!==null?devicePace.toFixed(1)+' syl/s':'—';
+const vbNote=$('#vBaseNote');if(vbNote)vbNote.firstChild.textContent=deviceHasBase?'Saved on ESP32 · ':devicePaceCal?'Calibrating 60s baseline · ':'Not in USB telemetry · ';
+$('#vT').textContent='5';$('#vS').textContent=state.sessions;$('#personalStatus').textContent=state.connected?(deviceAdapted?'Active':'General model'):'Waiting for device';
+const topWord=Object.entries(state.live.counts).sort((a,b)=>b[1]-a[1])[0];
+$('#vMost').textContent=(topWord&&topWord[1]>0)?topWord[0]:(deviceCounts.uh+deviceCounts.um===0?'—':deviceCounts.uh>=deviceCounts.um?'uh':'um');
+const calBusy=calibrationState==='requested'||calibrationState==='progress';
+$('#cal').disabled=!state.connected||calBusy;
+const cc=$('#calCancelBtn');if(cc)cc.disabled=!state.connected||!calBusy;
+const pc=$('#paceCalBtn');if(pc){pc.disabled=!state.connected||calBusy||devicePaceCal;pc.textContent=devicePaceCal?`Pace cal ${devicePacePct}%`:'Calibrate Pace (60s)'}
+const cwe=$('#cwEnrollBtn');if(cwe)cwe.disabled=!state.connected||calBusy||cwEnrolling;
+$('#calStep').textContent=calibrationState==='progress'?calibrationMessage:calibrationState==='requested'?'Waiting for the first instruction from the ESP32…':state.connected?'Press Adapt to My Voice to begin.':'Connect your ESP32 to begin.';$('#calStatus').textContent=calibrationState==='progress'?'Follow the current instruction until the ESP32 advances.':calibrationMessage||(state.connected?'Follow the four steps above to adapt your voice.':'Connect the ESP32 to adapt your voice.')}
 const displayState={trend:{value:'Unavailable',candidate:null,candidateAt:0,valueAt:0,lastSeen:0,samples:0},pace:{value:'Unavailable',candidate:null,candidateAt:0,valueAt:0,lastSeen:0,samples:0}};
 function settledStatus(slot,next,now,dwell=2500){
  if(next===null){if(now-slot.lastSeen>=4500){slot.value='Unavailable';slot.valueAt=now;slot.candidate=null;slot.samples=0}return slot.value}
@@ -348,7 +386,7 @@ function endSession(auto){const L=state.live;if(!L.elapsed)return;disarm();L.run
 resetLive();renderLive();save();toast(`${auto?'Time is up. ':''}Session saved in this browser · ${fpm.toFixed(1)} fillers / min`)}
 function resetLive(p=DP,t=0){clearInterval(tH);state.live={...structuredClone(DEF.live),prompt:p,target:t};inf=[]}
 function disarm(){clearTimeout(endArm);endArm=null;const b=$('#end');b.textContent='End session';b.classList.remove('arm')}
-function onFiller(ev){const L=state.live,w=ev.word in L.counts?ev.word:'um';if(L.running){L.total++;L.counts[w]++;addInf(w+' detected',Number(ev.confidence).toFixed(2))}$('#sr').textContent=`Filler detected: ${w}.`;renderLive();save()}
+function onFiller(ev){const L=state.live,w=String(ev.word||'um').trim().toLowerCase()||'um';if(!(w in L.counts))L.counts[w]=0;if(L.running){L.total++;L.counts[w]++;addInf(w+' detected',Number(ev.confidence).toFixed(2))}$('#sr').textContent=`Filler detected: ${w}.`;if(state.route==='live')renderLive();save()}
 function onPop(){if(state.live.running){state.live.haptics++;addInf('visual pop')}$('#sr').textContent='Five fillers detected. Visual pop.';renderLive();save()}
 function utter(w){if(!state.live.running){toast('Start a session first.');return}E.utter(w)}
 function connect(){if(state.simulation){toast('Turn off Simulation to connect a device.');return}
@@ -362,7 +400,7 @@ function devMsg(d){let m=null;try{m=JSON.parse(d)}catch{}if(!m||typeof m!=='obje
 if(!state.live.running)return;const k=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;
 if(m.type==='haptic')F.haptic();else if(m.type==='filler')F.filler({word:['um','uh','er','like'].includes(m.word)?m.word:'um',confidence:k(m.confidence,0,1,.9),latencyMs:k(m.latencyMs,0,5000,0),durMs:k(m.durMs,100,2000,450),src:'ESP32'});else{addInf('Device event',String(m.type||'unknown').slice(0,18));renderLive()}}
 $$('.ni').forEach(n=>n.onclick=()=>setRoute(n.dataset.route));
-$('#prof').onclick=()=>{const i=state.profiles.findIndex(p=>p.id===state.active);state.active=state.profiles[(i+1)%state.profiles.length].id;renderShell();renderRoute();save();toast('Switched to '+prof().name)};
+$('#prof').onclick=()=>setRoute('voice');
 $('#go').onclick=toggle;$('#end').onclick=e=>{const b=e.currentTarget;if(endArm){endSession();return}if(state.live.running)toggle();b.textContent='Tap again to end';b.classList.add('arm');endArm=setTimeout(disarm,3500)};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')disarm();if(e.key!==' '||state.route!=='live'||e.repeat||!state.connected)return;if(e.target.closest('input,select,textarea,button,summary,a'))return;e.preventDefault();toggle()});
 $('#infBtn').onclick=e=>{const p=$('#infP');p.hidden=!p.hidden;e.currentTarget.setAttribute('aria-expanded',String(!p.hidden))};
@@ -383,7 +421,7 @@ const PX=2,SR=60,SPEED=PX*SR,N=4096,up=new Float32Array(N),dn=new Float32Array(N
 let n=0,W=0,H=0,DPR,cy,AMP,U1,rMax,acc=0;
 const S={run:false,demo:true,gain:1,hapticOn:true,preview:false,mic:false,thr:5,esp:false};
 const col={x:0,y:0,count:0,r:14,st:0,state:0,pulse:0,fired:0};let bubbles=[],parts=[],rips=[];
-function resize(){W=stage.clientWidth;H=stage.clientHeight;if(!W||!H)return;DPR=Math.min(devicePixelRatio||1,2);for(const k of[A,C]){k.width=W*DPR;k.height=H*DPR}a.setTransform(DPR,0,0,DPR,0,0);c.setTransform(DPR,0,0,DPR,0,0);cy=H*.66;AMP=H*.25;U1=Math.max(.6,Math.min(1.1,H/700));rMax=Math.max(40,Math.min(80,Math.min(W*.15,H*.13)));col.x=W/2;col.y=H*.2}
+function resize(){W=stage.clientWidth;H=stage.clientHeight;if(!W||!H)return;DPR=Math.min(devicePixelRatio||1,1.5);for(const k of[A,C]){k.width=Math.round(W*DPR);k.height=Math.round(H*DPR)}a.setTransform(DPR,0,0,DPR,0,0);c.setTransform(DPR,0,0,DPR,0,0);cy=H*.66;AMP=H*.25;U1=Math.max(.6,Math.min(1.1,H/700));rMax=Math.max(40,Math.min(80,Math.min(W*.15,H*.13)));col.x=W/2;col.y=H*.2}
 new ResizeObserver(resize).observe(stage);
 let env=0,tgt=0,phase='pause',pt=.5,syl=0,fil=null,q=[],demoT=2,micAn,micBuf,micStream,micLevel=()=>0,deviceLevel=0;
 function speech(dt){if(!S.demo&&!S.mic){tgt=S.esp?deviceLevel:0;env+=(tgt-env)*Math.min(1,dt*10);return}
@@ -422,22 +460,20 @@ const L1=tok('l1'),L2=tok('l2'),P2=tok('p2'),P3=tok('p3'),P1=tok('p1'),BG4=tok('
 const cl=(k,al)=>`rgba(${k[0]},${k[1]},${k[2]},${Math.max(0,Math.min(1,al))})`;
 const BODY=[P3,L1,P2,[235,158,255],P3,L1,[150,160,255],P3,P2],BASE=[.96,.97,.5,.86,.92,.67,.67,.78,.84],hs=BASE.slice(),hot=new Array(9).fill(0);
 const pill=(g,x,y,w,h)=>{g.beginPath();g.roundRect(x,y,w,h,Math.min(w,h)/2)};
-function cap(x,y,w,h,body,lit){const x0=x-w/2,y0=y-h/2;a.save();a.shadowColor=cl(lit>.05?L2:P3,.4+lit*.5);a.shadowBlur=18+lit*26;
-let g=a.createLinearGradient(0,y0,0,y0+h);g.addColorStop(0,cl(WH,.9));g.addColorStop(.16,cl(body,.68));g.addColorStop(.5,cl(BG4,.55));g.addColorStop(.82,cl(body,.68));g.addColorStop(1,cl(L2,.9));
-a.fillStyle=g;pill(a,x0,y0,w,h);a.fill();a.shadowBlur=0;
-g=a.createLinearGradient(x0,0,x0+w,0);g.addColorStop(0,cl(L2,.5));g.addColorStop(.3,cl(body,.05));g.addColorStop(.6,cl(P1,.25));g.addColorStop(1,cl(L2,.65));a.fillStyle=g;pill(a,x0,y0,w,h);a.fill();
-a.strokeStyle=cl(L1,.9);a.lineWidth=1;pill(a,x0,y0,w,h);a.stroke();
-g=a.createLinearGradient(0,y0,0,y0+h*.65);g.addColorStop(0,cl(WH,.95));g.addColorStop(1,cl(WH,0));a.fillStyle=g;pill(a,x0+w*.19,y0+w*.24,w*.15,h*.62);a.fill();
-a.fillStyle=cl(L2,.5);pill(a,x0+w*.77,y0+h*.48,Math.max(1.5,w*.07),h*.34);a.fill();if(lit>.05){a.fillStyle=cl(L2,lit*.35);pill(a,x0,y0,w,h);a.fill()}a.restore()}
+function cap(x,y,w,h,body,lit){const x0=x-w/2,y0=y-h/2;a.save();
+let g=a.createLinearGradient(0,y0,0,y0+h);g.addColorStop(0,cl(WH,.88));g.addColorStop(.16,cl(body,.72));g.addColorStop(.5,cl(BG4,.58));g.addColorStop(.82,cl(body,.72));g.addColorStop(1,cl(L2,.88));
+a.fillStyle=g;pill(a,x0,y0,w,h);a.fill();
+a.strokeStyle=cl(lit>.05?WH:L1,.85);a.lineWidth=lit>.05?1.5:1;pill(a,x0,y0,w,h);a.stroke();
+a.fillStyle=cl(WH,.22);pill(a,x0+w*.19,y0+w*.24,w*.15,h*.52);a.fill();
+if(lit>.05){a.fillStyle=cl(L2,lit*.35);pill(a,x0,y0,w,h);a.fill()}a.restore()}
 function drawWave(t){a.clearRect(0,0,W,H);a.strokeStyle=cl(L1,.08);a.lineWidth=1;a.beginPath();a.moveTo(8,cy);a.lineTo(W-8,cy);a.stroke();
 const{w,gap,x0}=layout();for(let i=0;i<9;i++){const back=(8-i)*9;let sum=0,fm=0;for(let k=0;k<9;k++){const id=((n-1-back-k)%N+N)%N;sum+=up[id];fm=Math.max(fm,fl[id])}
 const live=S.run||S.mic,target=live?Math.max(.22,Math.min(1,BASE[i]*.45+sum/9*.85)):BASE[i]+.025*Math.sin(t*1.6+i*1.3);hs[i]+=(target-hs[i])*.14;hot[i]+=((live?fm:0)-hot[i])*.2;
 cap(x0+i*(w+gap)+w/2,cy,w,Math.max(w*1.2,hs[i]*AMP*2),BODY[i],hot[i])}}
-function glass(x,y,r,sx,sy,label){c.save();c.translate(x,y);c.scale(sx,sy);c.shadowColor=cl(P3,.7);c.shadowBlur=r*.4;
-let g=c.createRadialGradient(0,-r*.1,r*.1,0,0,r);g.addColorStop(0,cl(BG4,.5));g.addColorStop(.6,cl(P1,.4));g.addColorStop(.86,cl(P3,.7));g.addColorStop(1,cl(L1,.9));c.fillStyle=g;c.beginPath();c.arc(0,0,r,0,7);c.fill();c.shadowBlur=0;c.strokeStyle=cl(L2,.8);c.lineWidth=1;c.stroke();
-g=c.createRadialGradient(-r*.24,-r*.34,0,-r*.24,-r*.34,r*.38);g.addColorStop(0,cl(WH,.75));g.addColorStop(1,cl(WH,0));c.fillStyle=g;c.beginPath();c.arc(-r*.24,-r*.34,r*.38,0,7);c.fill();
-c.fillStyle=cl(WH,.95);c.beginPath();c.ellipse(-r*.3,-r*.56,r*.28,r*.075,-.62,0,7);c.fill();
-if(label){c.fillStyle=cl(WH,.97);c.textAlign='center';c.textBaseline='middle';c.font=`500 ${Math.max(10,r*(label.length>2?.38:.5))}px "Plus Jakarta Sans",sans-serif`;c.fillText(label,0,0)}c.restore()}
+function glass(x,y,r,sx,sy,label){c.save();c.translate(x,y);c.scale(sx,sy);
+let g=c.createRadialGradient(0,-r*.1,r*.1,0,0,r);g.addColorStop(0,cl(BG4,.52));g.addColorStop(.6,cl(P1,.46));g.addColorStop(.86,cl(P3,.78));g.addColorStop(1,cl(L1,.92));c.fillStyle=g;c.beginPath();c.arc(0,0,r,0,7);c.fill();c.strokeStyle=cl(L2,.85);c.lineWidth=1.2;c.stroke();
+c.fillStyle=cl(WH,.85);c.beginPath();c.ellipse(-r*.28,-r*.52,r*.26,r*.075,-.62,0,7);c.fill();
+if(label){c.fillStyle=cl(WH,.97);c.textAlign='center';c.textBaseline='middle';c.font=`600 ${Math.max(10,r*(label.length>3?.32:label.length>2?.38:.5))}px "Plus Jakarta Sans",sans-serif`;c.fillText(label,0,0)}c.restore()}
 function draw(t){drawWave(t);c.clearRect(0,0,W,H);c.globalCompositeOperation='lighter';
 for(const p of bubbles){c.lineWidth=2;for(let i=1;i<p.tr.length;i++){c.strokeStyle=cl(P3,i/p.tr.length*.35);c.beginPath();c.moveTo(...p.tr[i-1]);c.lineTo(...p.tr[i]);c.stroke()}}c.globalCompositeOperation='source-over';
 for(const p of bubbles){const g=Math.min(1,p.age/.6),r=p.r*(1-Math.pow(1-g,3))*(1+.04*Math.sin(t*2.6+p.ph));glass(p.x,p.y,r,1,1,p.w.length>1?`${p.w[0]}+${p.w.length-1}`:p.w[0])}
@@ -459,12 +495,34 @@ renderPractice();renderShell();renderTelemetry();resize();setRoute(state.route);
 const liveEvents = new EventSource("/events");
 const slCandidates = [];
 const slLogs = [];
+let cwWords = [];
+let cwEnrolling = false;
 function slAddLog(msg){
   const ts = new Date().toLocaleTimeString();
   slLogs.unshift(`[${ts}] ${msg}`);
   if(slLogs.length > 25) slLogs.pop();
   const box = $('#slLogBox');
   if(box) box.innerHTML = slLogs.map(l => `<div>${esc(l)}</div>`).join('');
+}
+function cwRenderList(){
+  const cEl = $('#cwCount'); if(cEl) cEl.textContent = `${cwWords.length} / 3`;
+  const list = $('#cwList'); if(!list) return;
+  if(!cwWords.length){
+    list.innerHTML = '<p class="note" style="margin-top:10px">No custom filler words enrolled for this profile yet.</p>';
+    return;
+  }
+  list.innerHTML = cwWords.map(w => `
+    <div class="cw-item">
+      <div><div class="cw-word">${esc(w.word)}</div><div class="cw-meta">${w.enabled?'Tracking live':'Paused'} · hits:${w.hits||0} · thr:${Number(w.thr||0).toFixed(2)}</div></div>
+      <div class="btns">
+        <button type="button" class="sl-btn sm${w.enabled?' on':''}" data-cw-toggle="${w.slot}" data-cw-en="${w.enabled?0:1}">${w.enabled?'On':'Off'}</button>
+        <button type="button" class="sl-btn sm" data-cw-fp="${w.slot}" title="Tighten threshold if this word triggered falsely">False alarm</button>
+        <button type="button" class="sl-btn sm danger" data-cw-del="${w.slot}">Remove</button>
+      </div>
+    </div>`).join('');
+}
+function cwPost(body){
+  return fetch('/custom-word', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
 }
 function slRenderCandidates(){
   const tb = $('#slCandBody');
@@ -476,16 +534,61 @@ function slRenderCandidates(){
   tb.innerHTML = slCandidates.slice(0, 6).map(c =>
     `<tr><td class="mono">#${c.id}</td><td class="mono">${(c.t_ms/1000).toFixed(1)}s</td><td>${esc(c.label)}${c.filler?' (filler)':''}</td><td>${
       c.corrected ? `<span class="mono">Learned: ${esc(c.corrected)}</span>` :
+      (c.customSlot >= 0 ? `<button type="button" class="sl-btn sm" data-cw-fp="${c.customSlot}" data-cw-cand="${c.id}">Not "${esc(c.label)}"</button>` :
       `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="0">Sil</button> ` +
       `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="1">Speech</button> ` +
       `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="2">UH</button> ` +
-      `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="3">UM</button>`
+      `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="3">UM</button>`)
     }</td></tr>`
   ).join('');
 }
 function slSendCmd(ch){
   fetch('/cmd?c=' + encodeURIComponent(ch), {method:'POST'}).catch(()=>{});
 }
+const cwBtn = $('#cwEnrollBtn');
+if(cwBtn) cwBtn.onclick = async () => {
+  const inp = $('#cwInput');
+  const word = (inp ? inp.value : '').trim();
+  if(word.length < 2){ toast('Type a word (at least 2 letters).'); return; }
+  if(!state.connected){ toast('Connect the ESP32 over USB first.'); return; }
+  cwEnrolling = true;
+  const cancelBtn = $('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden = false;
+  const st = $('#cwStep'); if(st) st.textContent = `Starting enrollment for "${word}"...`;
+  renderVoice();
+  try{
+    const r = await cwPost({action:'enroll', word});
+    if(!r.ok) throw Error();
+    if(inp) inp.value = '';
+    slAddLog(`Started custom filler enrollment for "${word}".`);
+  }catch{
+    cwEnrolling = false;
+    if(cancelBtn) cancelBtn.hidden = true;
+    if(st) st.textContent = 'Could not start enrollment. Check USB connection.';
+    renderVoice();
+  }
+};
+const cwCancel = $('#cwCancelBtn');
+if(cwCancel) cwCancel.onclick = () => {
+  cwEnrolling = false;
+  cwCancel.hidden = true;
+  const st = $('#cwStep'); if(st) st.textContent = 'Enrollment cancelled.';
+  cwPost({action:'cancel'}).catch(()=>{});
+  renderVoice();
+};
+const calCancel = $('#calCancelBtn');
+if(calCancel) calCancel.onclick = () => {
+  calibrationState = 'idle';
+  calibrationMessage = 'Calibration cancelled; previous profile preserved.';
+  slSendCmd('k');
+  renderVoice();
+};
+const paceCal = $('#paceCalBtn');
+if(paceCal) paceCal.onclick = () => {
+  if(!state.connected) return;
+  slSendCmd('p');
+  slAddLog('Started 60-second speaking pace baseline calibration.');
+  toast('Talk normally for 60s to learn your pace baseline.');
+};
 document.addEventListener('click', ev => {
   const t = ev.target;
   if(!(t instanceof HTMLElement)) return;
@@ -497,11 +600,30 @@ document.addEventListener('click', ev => {
     toast('Switching to user' + t.dataset.slProfile);
   }else if(t.dataset.slCmd){
     const c = t.dataset.slCmd;
-    if(c === 'r'){ slCandidates.length = 0; slRenderCandidates(); slAddLog('Reset active profile weights.'); }
+    if(c === 'r'){ slCandidates.length = 0; slRenderCandidates(); cwWords = []; cwRenderList(); slAddLog('Reset active profile weights and custom words.'); toast('Profile reset'); }
     else if(c === 'k'){ calibrationState = 'idle'; calibrationMessage = 'Calibration cancelled; previous profile preserved.'; renderVoice(); }
     else if(c === 'f'){ slAddLog('Saved dirty weights to ESP32 NVS flash.'); toast('Saved weights to NVS'); }
     else if(c === 'o'){ slAddLog('Toggled silent observation / live cues.'); }
     slSendCmd(c);
+  }else if(t.dataset.cwToggle !== undefined){
+    const slot = Number(t.dataset.cwToggle), en = Number(t.dataset.cwEn) === 1;
+    cwPost({action:'toggle', slot, enabled:en}).catch(()=>{});
+    slAddLog(`Custom word slot ${slot} -> ${en?'enabled':'paused'}`);
+  }else if(t.dataset.cwDel !== undefined){
+    const slot = Number(t.dataset.cwDel);
+    cwPost({action:'delete', slot}).catch(()=>{});
+    slAddLog(`Removed custom word in slot ${slot}.`);
+    toast('Custom word removed');
+  }else if(t.dataset.cwFp !== undefined){
+    const slot = Number(t.dataset.cwFp);
+    cwPost({action:'fp', slot}).catch(()=>{});
+    if(t.dataset.cwCand){
+      const cid = Number(t.dataset.cwCand);
+      const item = slCandidates.find(x => x.id === cid);
+      if(item){ item.corrected = 'threshold tightened'; slRenderCandidates(); }
+    }
+    slAddLog(`Tightened custom word slot ${slot} after false alarm.`);
+    toast('Threshold tightened on ESP32');
   }else if(t.dataset.corrId && t.dataset.corrCls !== undefined){
     const id = Number(t.dataset.corrId), cls = Number(t.dataset.corrCls);
     const names = ['silence','speech','uh','um'];
@@ -514,12 +636,14 @@ function deviceDisconnected(){
   if (!state.connected) return;
   state.connected = false;
   clearTimeout(calTimer);
+  cwEnrolling = false;
+  const cwC = $('#cwCancelBtn'); if(cwC) cwC.hidden = true;
   if(calibrationState==='requested'||calibrationState==='progress'){calibrationState='error';calibrationMessage='Device disconnected during adaptation. Reconnect and try again.'}
-  devicePace = null; deviceLevel = 0; deviceCounts = {uh:0,um:0}; deviceAdapted = false; deviceTelemetry = null;clearSpeechStatus();
+  devicePace = null; deviceBasePace = null; deviceHasBase = false; devicePaceCal = false; devicePacePct = 0; deviceLevel = 0; deviceCounts = {uh:0,um:0}; deviceAdapted = false; deviceTelemetry = null;clearSpeechStatus();
   if (state.live.running) { state.live.running = false; clearInterval(tH); addInf('ESP32 disconnected'); }
-  E.clear(); renderShell(); renderLive(); renderTelemetry(); if (state.route === 'voice') renderVoice();
+  E.clear(); lastShellKey=''; renderShell(); if(state.route==='live')renderLive(); renderTelemetry(); if (state.route === 'voice') renderVoice();
 }
-setInterval(() => { if (state.connected && Date.now() - lastDeviceReading > (calibrationState==='progress'?60000:4000)) deviceDisconnected(); }, 1000);
+setInterval(() => { const disconnectMs = cwEnrolling ? 60000 : (calibrationState==='progress'?60000:4000); if (state.connected && Date.now() - lastDeviceReading > disconnectMs) deviceDisconnected(); }, 1000);
 liveEvents.onmessage = event => {
   let d;
   try { d = JSON.parse(event.data); } catch { return; }
@@ -540,6 +664,36 @@ liveEvents.onmessage = event => {
     if(Number.isFinite(d.loss_before)&&Number.isFinite(d.loss_after)) slAddLog(`Calibration SGD: ${d.epochs} ep in ${d.train_ms}ms, loss ${d.loss_before.toFixed(3)} -> ${d.loss_after.toFixed(3)}`);
     renderShell();renderTelemetry();if(state.route==='voice')renderVoice();return;
   }
+  if(d.type==='cw_enroll'){
+    lastDeviceReading=Date.now();state.connected=true;cwEnrolling=true;
+    const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=false;
+    const st=$('#cwStep'); if(st) st.textContent=`${d.phase==='pos'?'Step 1/2':'Step 2/2'}: ${d.prompt}`;
+    renderShell();if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cw_done'){
+    lastDeviceReading=Date.now();state.connected=true;cwEnrolling=false;
+    const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=true;
+    const st=$('#cwStep'); if(st) st.textContent=`Enrolled "${d.word}" on ESP32 flash (threshold ${Number(d.threshold||0).toFixed(2)}). Now tracking live!`;
+    slAddLog(`Enrolled custom filler "${d.word}" (thr=${Number(d.threshold||0).toFixed(2)}, saved=${d.saved}).`);
+    toast(`Now tracking "${d.word}"!`);
+    if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cw_failed'){
+    lastDeviceReading=Date.now();state.connected=true;cwEnrolling=false;
+    const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=true;
+    const st=$('#cwStep'); if(st) st.textContent=`Could not enroll "${d.word||''}" (${d.reason||'failed'}). Try again.`;
+    slAddLog(`Custom word enrollment failed (${d.reason||'failed'}).`);
+    if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cw_list'){
+    cwWords = Array.isArray(d.words) ? d.words : [];
+    cwRenderList();
+    return;
+  }
+  if(d.type==='cw_refined'){
+    slAddLog(`Refined "${d.word}" threshold -> ${Number(d.threshold||0).toFixed(3)}`);
+    return;
+  }
   if(d.type==='correction_applied'){
     slAddLog(`Adapter [${d.profile}] -> ${d.label} | loss ${d.loss_before.toFixed(3)} -> ${d.loss_after.toFixed(3)} | ||dW||=${d.delta_norm.toFixed(4)} | replay=${d.replay}`);
     return;
@@ -559,20 +713,30 @@ liveEvents.onmessage = event => {
   deviceAdapted = d.adapted === true;
   deviceCounts = {uh:Number.isFinite(d.uh)?d.uh:0,um:Number.isFinite(d.um)?d.um:0};
   devicePace = Number.isFinite(d.pace) ? d.pace : null;
+  deviceHasBase = d.has_base === true;
+  deviceBasePace = Number.isFinite(d.base_pace) ? d.base_pace : null;
+  devicePaceCal = d.pace_cal === true;
+  devicePacePct = Number.isFinite(d.pace_pct) ? d.pace_pct : 0;
   deviceLevel = Number.isFinite(d.probs[1]) ? Math.max(0,Math.min(1,d.probs[1])) : 0;
   deviceTelemetry = d;
   const cEl=$('#slCorrStatus'); if(cEl) cEl.textContent=`Active (${Number.isFinite(d.corr)?d.corr:0} applied)`;
   const pEl=$('#slPredStatus'); if(pEl) pEl.textContent=`${Number.isFinite(d.pred_upd)?d.pred_upd:0} updates`;
   const oEl=$('#slObsStatus'); if(oEl) oEl.textContent=d.obs?'Silent observation':'Live cues';
   const ob=$('#slObsBtn'); if(ob) ob.classList.toggle('on', Boolean(d.obs));
-  ['1','2','3'].forEach(n => { const b=$('#slU'+n); if(b) b.classList.toggle('on', d.profile === 'user'+n); });
-  if(Number.isFinite(d.event_id) && d.event_id > 0){
-    slCandidates.unshift({id:d.event_id, t_ms:d.t_ms||0, label:d.label, filler:Boolean(d.filler_event), corrected:null});
+  if(d.custom_filler && typeof d.custom_filler === 'string' && d.custom_filler.length > 0){
+    const cid = Math.floor(Date.now() % 100000);
+    slCandidates.unshift({id:cid, t_ms:d.t_ms||0, label:d.custom_filler, filler:true, customSlot:Number.isFinite(d.custom_slot)?d.custom_slot:0, corrected:null});
+    if(slCandidates.length > 24) slCandidates.pop();
+    slRenderCandidates();
+    F.filler({word:d.custom_filler, confidence:Number.isFinite(d.custom_conf)?d.custom_conf:0.85, durMs:450, src:'ESP32'});
+  }else if(Number.isFinite(d.event_id) && d.event_id > 0){
+    slCandidates.unshift({id:d.event_id, t_ms:d.t_ms||0, label:d.label, filler:Boolean(d.filler_event), customSlot:-1, corrected:null});
     if(slCandidates.length > 24) slCandidates.pop();
     slRenderCandidates();
   }
-  renderShell(); renderLive(); renderTelemetry(); if (state.route === 'voice') renderVoice();
+  renderShell(); if(state.route==='live'){renderLive();renderTelemetry();}else if(state.route==='voice'){renderVoice();}
   if (d.filler_event && (d.label === 'uh' || d.label === 'um')) F.filler({word:d.label,confidence:d.probs[d.label === 'uh'?2:3],durMs:450,src:'ESP32'});
 };
 liveEvents.onerror = deviceDisconnected;
+cwRenderList();
 </script></body></html>

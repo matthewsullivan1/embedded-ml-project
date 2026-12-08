@@ -29,22 +29,51 @@ def parse_json_line(line: str) -> dict | None:
 
 
 class SerialHub:
-    def __init__(self, port: str, baud: int = 115200):
-        self.port = port
+    def __init__(self, port: str | None, baud: int = 115200):
+        self.requested_port = port
+        self.port = port or find_default_port()
         self.baud = baud
-        self.ser = serial.Serial(port, baud, timeout=0.5)
+        self.ser: serial.Serial | None = None
         self.lock = threading.Lock()
         self.clients: list[queue.Queue] = []
+        self.last_cw_list_msg: bytes | None = None
         self.running = True
+        self._try_connect()
         self.thread = threading.Thread(target=self._reader_loop, daemon=True)
         self.thread.start()
 
+    def _try_connect(self) -> bool:
+        target = self.requested_port or find_default_port()
+        if not target:
+            return False
+        try:
+            ser = serial.Serial(target, self.baud, timeout=0.5)
+            with self.lock:
+                self.ser = ser
+                self.port = target
+            print(f"Connected to ESP32-S3 on {target}", flush=True)
+            self.send_command("w")
+            return True
+        except serial.SerialException:
+            return False
+
     def _reader_loop(self):
         while self.running:
+            if self.ser is None:
+                if not self._try_connect():
+                    time.sleep(1.2)
+                continue
             try:
                 raw = self.ser.readline().decode("utf-8", errors="replace")
-            except serial.SerialException:
-                time.sleep(0.5)
+            except (serial.SerialException, OSError):
+                with self.lock:
+                    try:
+                        if self.ser is not None:
+                            self.ser.close()
+                    except Exception:
+                        pass
+                    self.ser = None
+                time.sleep(1.0)
                 continue
             if not raw:
                 continue
@@ -53,6 +82,8 @@ class SerialHub:
                 continue
             msg = f"data: {json.dumps(payload)}\n\n".encode("utf-8")
             with self.lock:
+                if payload.get("type") == "cw_list":
+                    self.last_cw_list_msg = msg
                 for q in list(self.clients):
                     try:
                         q.put_nowait(msg)
@@ -63,6 +94,13 @@ class SerialHub:
         q: queue.Queue = queue.Queue(maxsize=64)
         with self.lock:
             self.clients.append(q)
+            if self.last_cw_list_msg is not None:
+                try:
+                    q.put_nowait(self.last_cw_list_msg)
+                except queue.Full:
+                    pass
+        # Ask the board for its current custom word list so freshly opened tabs sync immediately
+        self.send_command("w")
         return q
 
     def unsubscribe(self, q: queue.Queue) -> None:
@@ -71,18 +109,38 @@ class SerialHub:
                 self.clients.remove(q)
 
     def send_command(self, ch: str) -> None:
-        if ch in {"1", "2", "3", "c", "k", "p", "r", "s", "x", "o", "b", "f"}:
+        if ch in {"1", "2", "3", "c", "k", "p", "r", "s", "x", "o", "b", "f", "w"}:
             with self.lock:
-                self.ser.write(ch.encode("ascii"))
+                if self.ser is not None:
+                    try:
+                        self.ser.write(ch.encode("ascii"))
+                    except (serial.SerialException, OSError):
+                        pass
 
     def send_correction(self, event_id: int, correct_class: int) -> None:
         line = json.dumps({"event_id": int(event_id), "correct_class": int(correct_class)}) + "\n"
         with self.lock:
-            self.ser.write(line.encode("utf-8"))
+            if self.ser is not None:
+                try:
+                    self.ser.write(line.encode("utf-8"))
+                except (serial.SerialException, OSError):
+                    pass
+
+    def send_custom_word(self, payload: dict) -> None:
+        line = json.dumps(payload) + "\n"
+        with self.lock:
+            if self.ser is not None:
+                try:
+                    self.ser.write(line.encode("utf-8"))
+                except (serial.SerialException, OSError):
+                    pass
 
     def close(self) -> None:
         self.running = False
-        self.ser.close()
+        with self.lock:
+            if self.ser is not None:
+                self.ser.close()
+                self.ser = None
 
 
 def make_handler(hub: SerialHub):
@@ -157,6 +215,56 @@ def make_handler(hub: SerialHub):
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(b'{"ok":false}')
+            elif parsed.path == "/custom-word":
+                if not self._is_same_origin():
+                    self.send_error(403, "Same-origin dashboard request required")
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                try:
+                    body = json.loads(raw)
+                    action = str(body.get("action", "")).strip().lower()
+                    if action == "enroll":
+                        word = str(body.get("word", "")).strip()[:15]
+                        if len(word) >= 2:
+                            hub.send_custom_word({"cw_action": "enroll", "word": word})
+                            self.send_response(200)
+                            self.send_header("Content-Type", "application/json")
+                            self.end_headers()
+                            self.wfile.write(b'{"ok":true}')
+                            return
+                    elif action in {"cancel", "list"}:
+                        hub.send_custom_word({"cw_action": action})
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.end_headers()
+                        self.wfile.write(b'{"ok":true}')
+                        return
+                    elif action in {"delete", "fp", "missed"}:
+                        slot = int(body["slot"])
+                        if 0 <= slot < 3:
+                            hub.send_custom_word({"cw_action": action, "slot": slot})
+                            self.send_response(200)
+                            self.send_header("Content-Type", "application/json")
+                            self.end_headers()
+                            self.wfile.write(b'{"ok":true}')
+                            return
+                    elif action == "toggle":
+                        slot = int(body["slot"])
+                        enabled = 1 if body.get("enabled") else 0
+                        if 0 <= slot < 3:
+                            hub.send_custom_word({"cw_action": "toggle", "slot": slot, "enabled": enabled})
+                            self.send_response(200)
+                            self.send_header("Content-Type", "application/json")
+                            self.end_headers()
+                            self.wfile.write(b'{"ok":true}')
+                            return
+                except Exception:
+                    pass
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"ok":false}')
             else:
                 self.send_error(404)
 
@@ -171,11 +279,11 @@ def main():
     args = parser.parse_args()
 
     port = args.port or find_default_port()
-    if not port:
-        raise RuntimeError("No ESP32-S3 USB serial port found. Plug in the board or pass --port.")
-
-    print(f"Connecting to ESP32-S3 on {port} (close VS Code Serial Monitor first)...")
-    hub = SerialHub(port, args.baud)
+    if port:
+        print(f"Connecting to ESP32-S3 on {port} (close VS Code Serial Monitor first)...", flush=True)
+    else:
+        print("Waiting for ESP32-S3 USB connection (will auto-connect when plugged in)...", flush=True)
+    hub = SerialHub(args.port, args.baud)
     server = ThreadingHTTPServer(("127.0.0.1", args.http_port), make_handler(hub))
     print(f"Live dashboard running at: http://127.0.0.1:{args.http_port}", flush=True)
     print("Press Ctrl+C to stop.", flush=True)
