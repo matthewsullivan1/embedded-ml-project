@@ -10,13 +10,29 @@
 
 namespace {
 constexpr const char* kCustomNvsNamespace = "custom_fill";
-constexpr float kQuantScale = 32.0f;
+constexpr float kUnitQuantScale = 120.0f;
 
-int8_t quantizeCoeff(float v) {
-    float scaled = v * kQuantScale;
+int8_t quantizeUnit(float v) {
+    float scaled = v * kUnitQuantScale;
     if (scaled > 127.0f) scaled = 127.0f;
     if (scaled < -127.0f) scaled = -127.0f;
     return static_cast<int8_t>(lroundf(scaled));
+}
+
+void l2NormalizeFrame(
+    const float in[CustomFillerDetector::kNumCepstra],
+    int8_t out[CustomFillerDetector::kNumCepstra]
+) {
+    float sumSq = 0.0f;
+    for (size_t c = 0; c < CustomFillerDetector::kNumCepstra; c++) {
+        const float v = std::isfinite(in[c]) ? in[c] : 0.0f;
+        sumSq += v * v;
+    }
+    const float invNorm = (sumSq > 1e-8f) ? (1.0f / sqrtf(sumSq)) : 0.0f;
+    for (size_t c = 0; c < CustomFillerDetector::kNumCepstra; c++) {
+        const float v = std::isfinite(in[c]) ? in[c] : 0.0f;
+        out[c] = quantizeUnit(v * invNorm);
+    }
 }
 
 float clampf(float v, float lo, float hi) {
@@ -25,17 +41,16 @@ float clampf(float v, float lo, float hi) {
     return v;
 }
 
-float frameL1Dist(
+float frameCosineDist(
     const int8_t a[CustomFillerDetector::kNumCepstra],
     const int8_t b[CustomFillerDetector::kNumCepstra]
 ) {
-    int32_t sum = 0;
+    int32_t dot = 0;
     for (size_t c = 0; c < CustomFillerDetector::kNumCepstra; c++) {
-        int32_t d = static_cast<int32_t>(a[c]) - static_cast<int32_t>(b[c]);
-        sum += (d < 0) ? -d : d;
+        dot += static_cast<int32_t>(a[c]) * static_cast<int32_t>(b[c]);
     }
-    // Average absolute difference in normalized z-score units (scale = 32.0 * 12)
-    return static_cast<float>(sum) / (kQuantScale * static_cast<float>(CustomFillerDetector::kNumCepstra));
+    const float cosSim = static_cast<float>(dot) / (kUnitQuantScale * kUnitQuantScale);
+    return clampf(1.0f - cosSim, 0.0f, 2.0f);
 }
 }  // namespace
 
@@ -401,23 +416,10 @@ bool CustomFillerDetector::extractNormalizedTemplate(
         }
     }
 
-    // Cepstral mean & variance normalization (CMVN) for mic/volume invariance
-    for (size_t c = 0; c < kNumCepstra; c++) {
-        float mean = 0.0f;
-        for (size_t i = 0; i < kTemplateFrames; i++) {
-            mean += resampled[i][c];
-        }
-        mean /= static_cast<float>(kTemplateFrames);
-
-        float var = 0.0f;
-        for (size_t i = 0; i < kTemplateFrames; i++) {
-            const float d = resampled[i][c] - mean;
-            var += d * d;
-        }
-        const float stdDev = fmaxf(sqrtf(var / static_cast<float>(kTemplateFrames)), 0.5f);
-        for (size_t i = 0; i < kTemplateFrames; i++) {
-            outTemplate[i][c] = quantizeCoeff((resampled[i][c] - mean) / stdDev);
-        }
+    // Per-frame L2 normalization across C1..C12 so isolated templates and continuous
+    // running-speech frames live on the exact same unit hypersphere (volume & silence invariant).
+    for (size_t i = 0; i < kTemplateFrames; i++) {
+        l2NormalizeFrame(resampled[i], outTemplate[i]);
     }
     return true;
 }
@@ -427,25 +429,8 @@ void CustomFillerDetector::normalizeWindow(
     int8_t outWindow[AudioConfig::FEATURE_FRAME_COUNT][kNumCepstra]
 ) {
     constexpr size_t kT = AudioConfig::FEATURE_FRAME_COUNT;
-    for (size_t c = 0; c < kNumCepstra; c++) {
-        float mean = 0.0f;
-        for (size_t t = 0; t < kT; t++) {
-            const float v = std::isfinite(features[t][c + 1]) ? features[t][c + 1] : 0.0f;
-            mean += v;
-        }
-        mean /= static_cast<float>(kT);
-
-        float var = 0.0f;
-        for (size_t t = 0; t < kT; t++) {
-            const float v = std::isfinite(features[t][c + 1]) ? features[t][c + 1] : mean;
-            const float d = v - mean;
-            var += d * d;
-        }
-        const float stdDev = fmaxf(sqrtf(var / static_cast<float>(kT)), 0.5f);
-        for (size_t t = 0; t < kT; t++) {
-            const float v = std::isfinite(features[t][c + 1]) ? features[t][c + 1] : mean;
-            outWindow[t][c] = quantizeCoeff((v - mean) / stdDev);
-        }
+    for (size_t t = 0; t < kT; t++) {
+        l2NormalizeFrame(&features[t][1], outWindow[t]);
     }
 }
 
@@ -462,13 +447,13 @@ float CustomFillerDetector::subsequenceDtwDistance(
 
     // Row 0: match can start at any frame j in the live window (subsequence DTW)
     for (size_t j = 0; j < kN; j++) {
-        prev[j] = frameL1Dist(tmpl[0], window[j]);
+        prev[j] = frameCosineDist(tmpl[0], window[j]);
     }
 
     for (size_t i = 1; i < kM; i++) {
-        curr[0] = prev[0] + frameL1Dist(tmpl[i], window[0]);
+        curr[0] = prev[0] + frameCosineDist(tmpl[i], window[0]);
         for (size_t j = 1; j < kN; j++) {
-            const float d = frameL1Dist(tmpl[i], window[j]);
+            const float d = frameCosineDist(tmpl[i], window[j]);
             float bestPrev = prev[j - 1];
             if (prev[j] < bestPrev) bestPrev = prev[j];
             if (curr[j - 1] < bestPrev) bestPrev = curr[j - 1];
@@ -496,12 +481,12 @@ float CustomFillerDetector::templatePairDistance(
     float prev[kM];
     float curr[kM];
 
-    prev[0] = frameL1Dist(a[0], b[0]);
+    prev[0] = frameCosineDist(a[0], b[0]);
     for (size_t j = 1; j < kM; j++) {
-        prev[j] = prev[j - 1] + frameL1Dist(a[0], b[j]);
+        prev[j] = prev[j - 1] + frameCosineDist(a[0], b[j]);
     }
     for (size_t i = 1; i < kM; i++) {
-        curr[0] = prev[0] + frameL1Dist(a[i], b[0]);
+        curr[0] = prev[0] + frameCosineDist(a[i], b[0]);
         for (size_t j = 1; j < kM; j++) {
             const int diff = static_cast<int>(i) - static_cast<int>(j);
             if (diff > 4 || diff < -4) {
@@ -511,7 +496,7 @@ float CustomFillerDetector::templatePairDistance(
             float best = prev[j - 1];
             if (prev[j] < best) best = prev[j];
             if (curr[j - 1] < best) best = curr[j - 1];
-            curr[j] = frameL1Dist(a[i], b[j]) + best;
+            curr[j] = frameCosineDist(a[i], b[j]) + best;
         }
         memcpy(prev, curr, sizeof(prev));
     }

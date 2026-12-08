@@ -55,9 +55,9 @@ public:
     static constexpr float kMinEnergyRange = 3.5f;
     static constexpr size_t kMinActiveFrames = 6;
     static constexpr size_t kMaxActiveFrames = 44;
-    static constexpr float kMinThreshold = 0.32f;
-    static constexpr float kMaxThreshold = 0.92f;
-    static constexpr float kDefaultThreshold = 0.58f;
+    static constexpr float kMinThreshold = 0.08f;
+    static constexpr float kMaxThreshold = 0.65f;
+    static constexpr float kDefaultThreshold = 0.30f;
 
     bool begin(const char* profileId = "user1");
     bool switchProfile(const char* profileId);

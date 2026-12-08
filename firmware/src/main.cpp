@@ -7,6 +7,7 @@
 #include "AudioConfig.h"
 #include "CoachingEngine.h"
 #include "CorrectionHistory.h"
+#include "CustomFillerDetector.h"
 #include "FeatureExtractor.h"
 #include "Microphone.h"
 #include "ModelRunner.h"
@@ -26,6 +27,7 @@ PersonalAdapter personalAdapter;
 PersonalPredictor personalPredictor;
 OutcomeMatcher outcomeMatcher;
 CorrectionHistory correctionHistory;
+CustomFillerDetector customFiller;
 SpeechCoach speechCoach;
 WifiDashboard wifiDashboard;
 
@@ -92,6 +94,52 @@ static bool parseJsonUintField(const char* json, const char* key, uint32_t& outV
     return true;
 }
 
+static bool parseJsonStringField(const char* json, const char* key, char* outBuf, size_t outSize) {
+    if (!json || !key || !outBuf || outSize < 2) return false;
+    const char* pos = strstr(json, key);
+    if (!pos) return false;
+    pos = strchr(pos, ':');
+    if (!pos) return false;
+    pos = strchr(pos, '"');
+    if (!pos) return false;
+    pos++;
+    size_t len = 0;
+    while (*pos && *pos != '"' && len + 1 < outSize) {
+        if (*pos == '\\' && *(pos + 1)) pos++;
+        outBuf[len++] = *pos++;
+    }
+    outBuf[len] = '\0';
+    return len > 0;
+}
+
+static void announceCustomWords() {
+    if (!Serial || Serial.availableForWrite() < 120) return;
+    char buf[512];
+    size_t pos = static_cast<size_t>(snprintf(
+        buf, sizeof(buf), "@JSON {\"type\":\"cw_list\",\"profile\":\"%s\",\"words\":[", g_activeProfile
+    ));
+    bool first = true;
+    for (size_t s = 0; s < CustomFillerDetector::kMaxWords; s++) {
+        const CustomFillerSlotInfo info = customFiller.slotInfo(s);
+        if (!info.active) continue;
+        pos += static_cast<size_t>(snprintf(
+            buf + pos,
+            sizeof(buf) - pos,
+            "%s{\"slot\":%zu,\"word\":\"%s\",\"enabled\":%s,\"thr\":%.3f,\"hits\":%lu,\"fp\":%lu}",
+            first ? "" : ",",
+            s,
+            info.word,
+            info.enabled ? "true" : "false",
+            info.threshold,
+            static_cast<unsigned long>(info.hitCount),
+            static_cast<unsigned long>(info.falseAlarmCount)
+        ));
+        first = false;
+    }
+    snprintf(buf + pos, sizeof(buf) - pos, "]}\n");
+    Serial.print(buf);
+}
+
 static bool handleCorrectionRequest(uint32_t eventId, uint8_t correctClass) {
     const bool ok = correctionHistory.applyCorrection(
         eventId,
@@ -124,16 +172,20 @@ static bool handleCorrectionRequest(uint32_t eventId, uint8_t correctClass) {
 static void flushLearnedWeights(bool announce) {
     const bool adapterDirty = personalAdapter.isDirty();
     const bool predDirty = personalPredictor.isDirty();
+    const bool cwDirty = customFiller.isDirty();
     const bool adapterOk = personalAdapter.saveIfDirty();
     const bool predOk = personalPredictor.saveIfDirty();
-    if (announce && Serial && Serial.availableForWrite() >= 120) {
+    const bool cwOk = customFiller.saveIfDirty();
+    if (announce && Serial && Serial.availableForWrite() >= 140) {
         Serial.printf(
-            "NVS checkpoint [%s]: adapter=%s (%s) | predictor=%s (%s)\n",
+            "NVS checkpoint [%s]: adapter=%s (%s) | predictor=%s (%s) | custom=%s (%s)\n",
             g_activeProfile,
             adapterDirty ? "flushed" : "clean",
             adapterOk ? "ok" : "err",
             predDirty ? "flushed" : "clean",
-            predOk ? "ok" : "err"
+            predOk ? "ok" : "err",
+            cwDirty ? "flushed" : "clean",
+            cwOk ? "ok" : "err"
         );
     }
 }
@@ -150,24 +202,29 @@ static void switchSpeakerProfile(const char* profileId) {
     coachingEngine.begin(profileId);
     personalAdapter.switchProfile(profileId);
     personalPredictor.loadProfile(profileId, modelRunner.modelFingerprint());
+    customFiller.switchProfile(profileId);
     speechCoach.reset();
     g_lastSpeechSampleMs = 0;
 
     Serial.printf(
-        "Switched active speaker profile to '%s' (pace: %s, SGD voice: %s, pred updates: %lu)\n",
+        "Switched active speaker profile to '%s' (pace: %s, SGD voice: %s, pred updates: %lu, custom words: %zu)\n",
         profileId,
         coachingEngine.hasBaseline() ? "saved" : "not set",
         personalAdapter.isCalibrated() ? "saved" : "general",
-        static_cast<unsigned long>(personalPredictor.updateCount())
+        static_cast<unsigned long>(personalPredictor.updateCount()),
+        customFiller.activeCount()
     );
+    announceCustomWords();
 }
 
 static void dispatchCommand(char cmd) {
     if (cmd == 'c' || cmd == 'C') {
+        customFiller.cancelEnrollment();
         personalAdapter.startCalibration();
         wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
     } else if (cmd == 'k' || cmd == 'K') {
         personalAdapter.cancelCalibration();
+        customFiller.cancelEnrollment();
         wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
     } else if (cmd == 'p' || cmd == 'P') {
         if (coachingEngine.startCalibration(millis())) {
@@ -182,8 +239,12 @@ static void dispatchCommand(char cmd) {
     } else if (cmd == 'r' || cmd == 'R') {
         personalAdapter.resetCalibration();
         personalPredictor.reset();
+        customFiller.resetProfile();
         outcomeMatcher.reset();
         correctionHistory.clear();
+        announceCustomWords();
+    } else if (cmd == 'w' || cmd == 'W') {
+        announceCustomWords();
     } else if (cmd == 'x' || cmd == 'X') {
         speechCoach.reset();
         Serial.println("SpeechCoach: cleared 1-minute speaking stats.");
@@ -236,8 +297,51 @@ static void handleSerialLine(const char* line) {
         return;
     }
 
-    // JSON correction protocol: {"event_id": 42, "correct_class": 1}
+    // JSON commands: correction OR custom filler word actions
     if (line[0] == '{') {
+        char cwAction[16] = {};
+        if (parseJsonStringField(line, "cw_action", cwAction, sizeof(cwAction))) {
+            if (strcmp(cwAction, "enroll") == 0) {
+                char word[16] = {};
+                if (parseJsonStringField(line, "word", word, sizeof(word))) {
+                    personalAdapter.cancelCalibration();
+                    if (!customFiller.startEnrollment(word)) {
+                        Serial.printf("@JSON {\"type\":\"cw_failed\",\"word\":\"%s\",\"reason\":\"%s\"}\n",
+                                      word, customFiller.enrollStatus().lastFailReason);
+                    }
+                }
+            } else if (strcmp(cwAction, "cancel") == 0) {
+                customFiller.cancelEnrollment();
+            } else if (strcmp(cwAction, "list") == 0) {
+                announceCustomWords();
+            } else if (strcmp(cwAction, "delete") == 0) {
+                uint32_t slot = 99;
+                if (parseJsonUintField(line, "slot", slot)) {
+                    customFiller.deleteSlot(slot);
+                    announceCustomWords();
+                }
+            } else if (strcmp(cwAction, "toggle") == 0) {
+                uint32_t slot = 99;
+                uint32_t enabled = 1;
+                if (parseJsonUintField(line, "slot", slot) && parseJsonUintField(line, "enabled", enabled)) {
+                    customFiller.setSlotEnabled(slot, enabled != 0);
+                    announceCustomWords();
+                }
+            } else if (strcmp(cwAction, "fp") == 0) {
+                uint32_t slot = 99;
+                if (parseJsonUintField(line, "slot", slot)) {
+                    customFiller.refineThreshold(slot, true);
+                    announceCustomWords();
+                }
+            } else if (strcmp(cwAction, "missed") == 0) {
+                uint32_t slot = 99;
+                if (parseJsonUintField(line, "slot", slot)) {
+                    customFiller.refineThreshold(slot, false);
+                    announceCustomWords();
+                }
+            }
+            return;
+        }
         uint32_t eventId = 0;
         uint32_t correctClass = 255;
         if (parseJsonUintField(line, "event_id", eventId) &&
@@ -351,6 +455,10 @@ static void inferenceTask(void* /*param*/) {
             if (personalAdapter.isCalibrating()) {
                 personalAdapter.feedCalibrationStep(embedding, baseProbs);
                 wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
+            } else if (customFiller.isEnrolling()) {
+                if (customFiller.feedEnrollmentStep(inferenceInput, baseProbs[0] < 0.45f)) {
+                    announceCustomWords();
+                }
             } else {
                 personalAdapter.adapt(baseProbs, embedding, finalProbs);
 
@@ -367,6 +475,12 @@ static void inferenceTask(void* /*param*/) {
                     g_observationMode
                 );
                 g_hasSnap = true;
+
+                // Scan enrolled custom filler words (e.g. "ani", "like") via Subsequence DTW (< 1 ms/word)
+                const CustomDetectResult cw = customFiller.detect(
+                    inferenceInput,
+                    g_lastSnap.isVoiced && !g_lastSnap.ongoingFiller
+                );
 
                 // Record candidate events for post-session user correction:
                 // all confirmed fillers + periodically sampled normal-speech windows (so missed fillers can be corrected).
@@ -404,9 +518,9 @@ static void inferenceTask(void* /*param*/) {
                         outcomeMatcher.recordUncertainFrame(audioEndMs);
                     }
 
-                    if (g_lastSnap.newFillerEvent) {
+                    if (g_lastSnap.newFillerEvent || cw.detected) {
                         const uint32_t onsetMs =
-                            (g_lastSnap.fillerStreak >= 2 && audioEndMs >= kInferenceStepMs)
+                            (g_lastSnap.newFillerEvent && g_lastSnap.fillerStreak >= 2 && audioEndMs >= kInferenceStepMs)
                                 ? (audioEndMs - kInferenceStepMs)
                                 : audioEndMs;
                         const uint32_t fillerId = g_nextFillerEventId++;
@@ -524,8 +638,10 @@ static void inferenceTask(void* /*param*/) {
                         "@JSON {\"type\":\"step\",\"t_ms\":%lu,\"ms\":%lu,\"profile\":\"%s\",\"adapted\":%s,"
                         "\"obs\":%s,\"event_id\":%lu,\"label\":\"%s\",\"probs\":[%.3f,%.3f,%.3f,%.3f],"
                         "\"risk\":%.3f,\"base_risk\":%.3f,\"pers_risk\":%.3f,"
-                        "\"pace\":%.2f,\"pace_tip\":\"%s\",\"early_warn\":%s,"
-                        "\"filler_event\":%s,\"long_pause\":%s,\"fluency\":%.1f,"
+                        "\"pace\":%.2f,\"base_pace\":%.2f,\"has_base\":%s,\"pace_cal\":%s,\"pace_pct\":%u,"
+                        "\"pace_tip\":\"%s\",\"early_warn\":%s,"
+                        "\"filler_event\":%s,\"custom_filler\":\"%s\",\"custom_slot\":%d,\"custom_conf\":%.3f,"
+                        "\"long_pause\":%s,\"fluency\":%.1f,"
                         "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
                         "\"warns\":%u,\"pred_upd\":%lu,\"corr\":%lu,\"style\":\"%s\"}\n",
                         static_cast<unsigned long>(audioEndMs),
@@ -540,9 +656,16 @@ static void inferenceTask(void* /*param*/) {
                         rawPreFiller,
                         personalRisk,
                         paceSps,
+                        pace.baselinePaceSps,
+                        pace.hasBaseline ? "true" : "false",
+                        pace.calibratingPace ? "true" : "false",
+                        static_cast<unsigned>(pace.paceCalPct),
                         activePaceTip,
                         g_lastSnap.earlyWarning ? "true" : "false",
                         g_lastSnap.newFillerEvent ? "true" : "false",
+                        cw.detected ? cw.word : "",
+                        cw.detected ? static_cast<int>(cw.slot) : -1,
+                        cw.detected ? cw.confidence : 0.0f,
                         g_lastSnap.longPauseActive ? "true" : "false",
                         g_lastSnap.fluencyScore,
                         g_lastSnap.expressivenessScore,
@@ -590,10 +713,12 @@ void setup() {
     coachingEngine.begin(g_activeProfile);
     personalAdapter.begin(g_activeProfile, modelRunner.modelFingerprint());
     personalPredictor.loadProfile(g_activeProfile, modelRunner.modelFingerprint());
+    customFiller.begin(g_activeProfile);
     outcomeMatcher.reset();
     correctionHistory.resetAll();
     speechCoach.reset();
     wifiDashboard.begin(dispatchCommand, handleCorrectionRequest, &correctionHistory);
+    announceCustomWords();
 
     xTaskCreatePinnedToCore(
         inferenceTask,

@@ -7,6 +7,7 @@
 
 #include "Arduino.h"
 #include "CorrectionHistory.h"
+#include "CustomFillerDetector.h"
 #include "OutcomeMatcher.h"
 #include "PersonalAdapter.h"
 #include "PersonalPredictor.h"
@@ -419,6 +420,127 @@ void testObservationModeSuppressesCues() {
     assert(warnings == 1);  // 30 steps = 7.2s < 12s cooldown -> at most 1 cue
 }
 
+void makeSyntheticWordWindow(
+    float out[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
+    size_t startFrame,
+    size_t lenFrames,
+    float freqA,
+    float freqB,
+    float phaseShift = 0.0f
+) {
+    memset(out, 0, sizeof(float) * AudioConfig::FEATURE_FRAME_COUNT * AudioConfig::MFCC_COUNT);
+    for (size_t t = 0; t < AudioConfig::FEATURE_FRAME_COUNT; t++) {
+        out[t][0] = -12.0f;  // background silence C0
+        for (size_t c = 1; c < AudioConfig::MFCC_COUNT; c++) {
+            out[t][c] = 0.05f * sinf(static_cast<float>(t + c));
+        }
+    }
+    for (size_t k = 0; k < lenFrames && (startFrame + k) < AudioConfig::FEATURE_FRAME_COUNT; k++) {
+        const size_t t = startFrame + k;
+        const float u = static_cast<float>(k) / static_cast<float>(lenFrames - 1);
+        out[t][0] = 2.0f + 4.0f * sinf(3.14159f * u);  // voiced C0 bump
+        for (size_t c = 1; c < AudioConfig::MFCC_COUNT; c++) {
+            const float cf = static_cast<float>(c);
+            out[t][c] = 3.0f * sinf(freqA * u * 6.28318f + cf * 0.5f + phaseShift) +
+                        1.5f * cosf(freqB * u * 6.28318f - cf * 0.3f);
+        }
+    }
+}
+
+void testCustomFillerEnrollmentDetectionAndPersistence() {
+    Preferences::clearAll();
+    CustomFillerDetector det;
+    det.begin("user1");
+    assert(det.activeCount() == 0);
+
+    // Reject too-short / empty word names
+    assert(!det.startEnrollment("a"));
+    assert(!det.startEnrollment("   "));
+
+    // Start enrollment for Nepali filler "ani"
+    assert(det.startEnrollment("Ani"));
+    assert(det.isEnrolling());
+
+    float wordWin[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT];
+    float negWin[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT];
+
+    // Phase 1: warmup + 5 spaced positive repetitions of "ani" (slight timing/phase variation)
+    for (size_t w = 0; w < CustomFillerDetector::kWarmupSteps; w++) {
+        makeSyntheticWordWindow(wordWin, 15, 18, 1.0f, 2.0f);
+        assert(!det.feedEnrollmentStep(wordWin, true));
+    }
+    for (size_t rep = 0; rep < CustomFillerDetector::kEnrollPosTarget; rep++) {
+        for (size_t gap = 0; gap < CustomFillerDetector::kPosMinSpacingSteps; gap++) {
+            makeSyntheticWordWindow(wordWin, 14 + (rep % 3), 16 + (rep % 4), 1.0f, 2.0f, 0.05f * static_cast<float>(rep));
+            assert(!det.feedEnrollmentStep(wordWin, true));
+        }
+    }
+    assert(det.isEnrolling());
+    assert(!det.enrollStatus().positivePhase);
+
+    // Phase 2: warmup + 6 spaced negative normal-speech windows (different spectral contour)
+    for (size_t w = 0; w < CustomFillerDetector::kWarmupSteps; w++) {
+        makeSyntheticWordWindow(negWin, 10, 26, 3.7f, 0.4f);
+        assert(!det.feedEnrollmentStep(negWin, true));
+    }
+    bool enrolled = false;
+    for (size_t rep = 0; rep < CustomFillerDetector::kEnrollNegTarget && !enrolled; rep++) {
+        for (size_t gap = 0; gap < CustomFillerDetector::kNegMinSpacingSteps && !enrolled; gap++) {
+            makeSyntheticWordWindow(negWin, 8 + rep, 24, 3.5f + 0.3f * static_cast<float>(rep), 0.5f, 1.2f * static_cast<float>(rep));
+            enrolled = det.feedEnrollmentStep(negWin, true);
+        }
+    }
+    assert(enrolled);
+    assert(!det.isEnrolling());
+    assert(det.activeCount() == 1);
+    const CustomFillerSlotInfo info = det.slotInfo(0);
+    assert(info.active && info.enabled);
+    assert(strcmp(info.word, "ani") == 0);
+
+    // Wait out initial post-enrollment cooldown
+    for (size_t k = 0; k < CustomFillerDetector::kCooldownSteps; k++) {
+        det.detect(negWin, false);
+    }
+
+    // Normal speech should NOT trigger "ani"
+    makeSyntheticWordWindow(negWin, 18, 22, 4.1f, 0.3f, 2.1f);
+    const CustomDetectResult negRes = det.detect(negWin, true);
+    assert(!negRes.detected);
+
+    // Saying "ani" shifted into the trailing half of the window MUST detect "ani"
+    makeSyntheticWordWindow(wordWin, 24, 18, 1.0f, 2.0f, 0.08f);
+    const CustomDetectResult posRes = det.detect(wordWin, true);
+    assert(posRes.detected);
+    assert(strcmp(posRes.word, "ani") == 0);
+    assert(posRes.confidence >= 0.55f);
+
+    // Immediate next frame must be suppressed by dedup cooldown
+    const CustomDetectResult dupRes = det.detect(wordWin, true);
+    assert(!dupRes.detected);
+
+    // False-positive refinement tightens threshold
+    const float thrBefore = det.slotInfo(0).threshold;
+    assert(det.refineThreshold(0, true));
+    assert(det.slotInfo(0).threshold <= thrBefore);
+    assert(det.saveIfDirty());
+
+    // Reload across simulated reboot and verify user2 isolation
+    CustomFillerDetector reloaded;
+    reloaded.begin("user1");
+    assert(reloaded.activeCount() == 1);
+    assert(strcmp(reloaded.slotInfo(0).word, "ani") == 0);
+
+    CustomFillerDetector user2;
+    user2.begin("user2");
+    assert(user2.activeCount() == 0);
+
+    // Disable and delete slot cleanly
+    assert(reloaded.setSlotEnabled(0, false));
+    assert(!reloaded.slotInfo(0).enabled);
+    assert(reloaded.deleteSlot(0));
+    assert(reloaded.activeCount() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -429,6 +551,7 @@ int main() {
     testPersonalPredictorDirectionAndPersistence();
     testOutcomeMatcherCausalityDedupAndSafeguards();
     testObservationModeSuppressesCues();
+    testCustomFillerEnrollmentDetectionAndPersistence();
     std::printf("ALL SELF-LEARNING UNIT TESTS PASSED\n");
     return 0;
 }
