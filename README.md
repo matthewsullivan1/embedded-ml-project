@@ -1,7 +1,6 @@
 # embedded-ml-project
 
-See the [firmware and dashboard guide](firmware/README.md) for current startup
-instructions, interface source files, RAM optimization notes, and host checks.
+See the [firmware and dashboard guide](firmware/README.md), [ML and Live Studio setup](ml/README.md), and [audio-visual plan](AUDIO_VISUAL_PLAN.md) for current startup commands, offline model bundle setup (`ml/scripts/model_bundle.py`, `ml/scripts/launch_coach.py`), and the one-command test runner (`python3 scripts/check_project.py`).
 
 # firmware/
 Root directory for PlatformIO project. Contains platformio.ini & source code for collecting and preprocessing audio samples.

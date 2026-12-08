@@ -64,8 +64,41 @@ No existing audio model needs replacement for this extension.
     viewport (`/vision/frame.jpg?s=<seq>`) with color-coded 17-point skeleton,
     upright reference line, speaker gesture zone box, and on-body coaching
     callouts.
-  - 45 automated Python/dashboard/pose/vision tests pass; verified live
-    rendered UI at `http://127.0.0.1:8901` with 0 console errors.
+  - 111 automated Python tests and 4 C++ firmware host suites pass via
+    `python3 scripts/check_project.py`.
+- Coaching reliability hardening (`codex/coaching-reliability`):
+  - Shared session lease (`firmware/include/CoachingGate.h`, `POST /session`,
+    3 s firmware lease, 5 s server heartbeat): Pause, End, observation mode, or
+    losing the dashboard connection mutes automatic on-screen and haptic cues
+    across browser, server, and speech board.
+  - Single decision engine (`ml/scripts/coach_fusion.py`): pose observations
+    route through `CoachFusion` using the same active-session, speaking, 3 s
+    dwell, 12 s cooldown, and `--posture-cues` opt-in rules. Passive pose UI
+    text and skeleton overlays are descriptive only; unvalidated 0-100 posture
+    and gesture grades were replaced with measured shoulder tilt (degrees),
+    hand speed (shoulder widths/sec), and landmark visibility.
+  - Stricter pose geometry and calibration (`ml/scripts/pose_analyzer.py`):
+    requires reliable shoulders (`>= 0.45`) and both crossed wrists/elbows
+    (`>= 0.45` / `>= 0.35`) before flagging crossed arms; requires 5 fresh,
+    stable front-facing frames for upright posture calibration and clears
+    calibration on speaker profile changes or camera disconnect.
+  - Versioned camera preprocessing (`native-gray96-v1` vs
+    `rgb565240-gray96-v1`): current 66 KB CNN was trained on `native-gray96-v1`
+    and is **not validated** on `rgb565240-gray96-v1` firmware frames, so CNN
+    coaching is disabled until fresh `rgb565240-gray96-v1` recordings are
+    collected from both presenters (including balanced teammate-2
+    `arms_crossed` training and held-out validation).
+  - Reproducible local setup: `ml/requirements-dashboard.txt`,
+    `ml/model_manifest.json`, `ml/scripts/model_bundle.py`,
+    `ml/scripts/launch_coach.py` (identifies both boards by USB serial ID),
+    `pytest.ini`, and `scripts/check_project.py`.
+  - Hardware-verified on both flashed boards (`/dev/cu.usbmodem101` MAC
+    `1c:db:d4:74:49:c8` and `/dev/cu.usbmodem2101` MAC `e0:72:a1:fb:57:5c`):
+    Pause suppresses haptics even with `obs=false`, Start activates firmware
+    `session_active=true` and permits live cues, Pause mutes immediately,
+    missing heartbeats auto-mute firmware in `2.92 s`, and the camera board's
+    `rgb565240-gray96-v1` vs `native-gray96-v1` mismatch sets
+    `vision_compatible=false` as intended.
 - Remaining live rehearsal checks before presenting: switch off silent
   observation mode and start a session to observe a live `Face your audience`
   cue while speaking turned away (> 3 s), verify camera obstruction falls back to
