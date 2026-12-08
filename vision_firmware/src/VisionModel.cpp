@@ -4,6 +4,9 @@
 
 #if __has_include("vision_model_data.h")
 #include "vision_model_data.h"
+#ifndef VISION_MODEL_PREPROCESSING
+#define VISION_MODEL_PREPROCESSING "unversioned"
+#endif
 #include <ESP_TF.h>
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
@@ -59,6 +62,7 @@ bool VisionModel::begin() {
 }
 
 const char* VisionModel::status() { return modelStatus; }
+const char* VisionModel::preprocessing() { return VISION_MODEL_PREPROCESSING; }
 
 bool VisionModel::predict(const uint8_t* pixels, size_t count, int& label, float& confidence) {
     if (!interpreter || modelStatus[0] != 'r' || count != kSize * kSize) return false;
@@ -80,5 +84,6 @@ bool VisionModel::predict(const uint8_t* pixels, size_t count, int& label, float
 #else
 bool VisionModel::begin() { return false; }
 const char* VisionModel::status() { return "model_missing"; }
+const char* VisionModel::preprocessing() { return "missing"; }
 bool VisionModel::predict(const uint8_t*, size_t, int&, float&) { return false; }
 #endif

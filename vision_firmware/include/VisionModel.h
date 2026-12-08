@@ -9,5 +9,6 @@ constexpr int kClasses = 4;
 constexpr const char* kLabels[] = {"front_facing", "arms_crossed", "turned_away", "unknown"};
 bool begin();
 const char* status();
+const char* preprocessing();
 bool predict(const uint8_t* pixels, size_t count, int& label, float& confidence);
 }

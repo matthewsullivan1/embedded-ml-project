@@ -71,10 +71,11 @@ void report(const char* status, uint32_t captured, uint32_t age, uint32_t infere
             int label = 3, float confidence = 0) {
     Serial.printf("@JSON {\"type\":\"vision\",\"schema\":1,\"source\":\"vision\","
                   "\"boot_id\":\"%s\",\"seq\":%lu,\"capture_ms\":%lu,\"capture_age_ms\":%lu,"
-                  "\"inference_ms\":%lu,\"status\":\"%s\",\"state\":\"%s\",\"confidence\":%.4f}\n",
+                  "\"inference_ms\":%lu,\"status\":\"%s\",\"state\":\"%s\",\"confidence\":%.4f,"
+                  "\"preprocessing\":\"rgb565240-gray96-v1\",\"model_preprocessing\":\"%s\"}\n",
                   bootId, static_cast<unsigned long>(sequence++), static_cast<unsigned long>(captured),
                   static_cast<unsigned long>(age), static_cast<unsigned long>(inference), status,
-                  VisionModel::kLabels[label], confidence);
+                  VisionModel::kLabels[label], confidence, VisionModel::preprocessing());
 }
 
 void streamJpegPreview(const camera_fb_t* frame) {

@@ -7,6 +7,7 @@
 
 #include "AudioConfig.h"
 #include "CoachingEngine.h"
+#include "CoachingGate.h"
 #include "CorrectionHistory.h"
 #include "CustomFillerDetector.h"
 #include "FeatureExtractor.h"
@@ -82,6 +83,11 @@ static uint32_t g_nextFillerEventId = 1;
 static uint32_t g_lastSpeechSampleMs = 0;
 static uint32_t g_hapticCues = 0;
 static uint32_t g_lastHapticMs = 0;
+static CoachingGate g_coachingGate;
+
+static bool coachingAllowed() {
+    return g_coachingGate.allows(millis(), g_observationMode);
+}
 
 static const char* hapticModeName() {
     if (!haptic.isReady()) return "off";
@@ -89,6 +95,7 @@ static const char* hapticModeName() {
 }
 
 static bool triggerHapticCue(HapticEffect effect, bool recordIntervention) {
+    if (!coachingAllowed() || millis() - g_lastHapticMs < kHapticCooldownMs) return false;
     if (!haptic.playEffect(effect)) {
         return false;
     }
@@ -302,6 +309,7 @@ static void dispatchCommand(char cmd) {
         Serial.println("SpeechCoach: cleared 1-minute speaking stats.");
     } else if (cmd == 'o' || cmd == 'O') {
         g_observationMode = !g_observationMode;
+        if (g_observationMode) haptic.stop();
         Serial.printf(
             "Mode switched: %s\n",
             g_observationMode ? "SILENT OBSERVATION (learning enabled, cues muted)"
@@ -356,6 +364,14 @@ static void handleSerialLine(const char* line) {
 
     // JSON commands: correction OR custom filler word actions
     if (line[0] == '{') {
+        uint32_t sessionActive = 0;
+        if (parseJsonUintField(line, "coach_session", sessionActive)) {
+            if (sessionActive <= 1) {
+                g_coachingGate.updateSession(sessionActive == 1, millis());
+                if (!coachingAllowed()) haptic.stop();
+            }
+            return;
+        }
         char cwAction[16] = {};
         if (parseJsonStringField(line, "cw_action", cwAction, sizeof(cwAction))) {
             if (strcmp(cwAction, "enroll") == 0) {
@@ -486,6 +502,7 @@ static void inferenceTask(void* /*param*/) {
         const uint32_t notified = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(15));
 
         haptic.update();
+        if (!coachingAllowed() && haptic.isPlaying()) haptic.stop();
 
         handleSerialCommands();
         wifiDashboard.handleClient();
@@ -546,7 +563,7 @@ static void inferenceTask(void* /*param*/) {
                     personalRisk,
                     modelRunner.hasPreFillerHead(),
                     stepSec,
-                    g_observationMode,
+                    !coachingAllowed(),
                     cw.detected
                 );
                 g_hasSnap = true;
@@ -596,7 +613,7 @@ static void inferenceTask(void* /*param*/) {
                         outcomeMatcher.recordFillerOnset(onsetMs, fillerId);
                     }
 
-                    if (g_lastSnap.earlyWarning && !g_observationMode) {
+                    if (g_lastSnap.earlyWarning && coachingAllowed()) {
                         outcomeMatcher.recordIntervention();
                     }
 
@@ -629,7 +646,7 @@ static void inferenceTask(void* /*param*/) {
                             coachingEngine.baseline().loudness
                         );
                     }
-                    if (!g_observationMode) {
+                    if (coachingAllowed()) {
                         const char* tip = coachingEngine.evaluatePaceTip(nowMs);
                         if (strcmp(tip, "OK") != 0) {
                             activePaceTip = tip;
@@ -640,12 +657,12 @@ static void inferenceTask(void* /*param*/) {
                         }
                     }
                 }
-                if (!g_observationMode && (nowMs - g_lastHapticMs >= kHapticCooldownMs)) {
+                if (coachingAllowed() && (nowMs - g_lastHapticMs >= kHapticCooldownMs)) {
                     if (g_lastSnap.newFillerEvent || cw.detected || g_lastSnap.earlyWarning) {
                         triggerHapticCue(HapticEffect::SinglePulse, true);
                     }
                 }
-                if (g_observationMode || nowMs > lastTipUntilMs) {
+                if (!coachingAllowed() || nowMs > lastTipUntilMs) {
                     activePaceTip = "OK";
                 }
 
@@ -723,7 +740,8 @@ static void inferenceTask(void* /*param*/) {
                         "\"long_pause\":%s,\"fluency\":%.1f,"
                         "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
                         "\"warns\":%u,\"pred_upd\":%lu,\"corr\":%lu,\"style\":\"%s\","
-                        "\"haptic_ready\":%s,\"haptic_mode\":\"%s\",\"haptic_cues\":%lu}\n",
+                        "\"haptic_ready\":%s,\"haptic_mode\":\"%s\",\"haptic_cues\":%lu,"
+                        "\"session_control\":1,\"session_active\":%s}\n",
                         static_cast<unsigned long>(audioEndMs),
                         static_cast<unsigned long>(totalInferenceMs),
                         static_cast<unsigned long>(rateElapsedMs),
@@ -760,7 +778,8 @@ static void inferenceTask(void* /*param*/) {
                         g_lastSnap.deliveryTag,
                         haptic.isReady() ? "true" : "false",
                         hapticModeName(),
-                        static_cast<unsigned long>(g_hapticCues)
+                        static_cast<unsigned long>(g_hapticCues),
+                        g_coachingGate.sessionActive(millis()) ? "true" : "false"
                     );
                 }
 
