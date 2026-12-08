@@ -45,10 +45,8 @@ float dcOffsetEstimate = 0.0f;
 bool dcOffsetInitialized = false;
 
 // Shared lightweight acoustic snapshot written on Core 1 and read on Core 0
-volatile float g_livePaceSps = 0.0f;
 volatile float g_liveLoudness = 0.0f;
 volatile float g_noiseFloor = 0.0f;
-volatile bool g_metricsTalking = false;
 
 static CoachSnapshot g_lastSnap{};
 static bool g_hasSnap = false;
@@ -57,12 +55,15 @@ static const char* g_activeProfile = "user1";
 // Run from the inference task via serial command 'm', including during capture.
 // Internal heap excludes PSRAM so external memory cannot hide DMA/Wi-Fi pressure.
 static void printMemoryStats() {
-    constexpr uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    constexpr uint32_t psramCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+
     Serial.printf(
-        "RAM | internal free: %zu | minimum: %zu | largest block: %zu bytes\n",
-        heap_caps_get_free_size(caps),
-        heap_caps_get_minimum_free_size(caps),
-        heap_caps_get_largest_free_block(caps)
+        "PSRAM | detected: %s | total: %zu | free: %zu | minimum: %zu | largest block: %zu bytes\n",
+        psramFound() ? "YES" : "NO",
+        heap_caps_get_total_size(psramCaps),
+        heap_caps_get_free_size(psramCaps),
+        heap_caps_get_minimum_free_size(psramCaps),
+        heap_caps_get_largest_free_block(psramCaps)
     );
     Serial.printf(
         "RAM | arena: %zu / %zu | inference stack minimum free: %u bytes\n",
@@ -129,6 +130,7 @@ static void inferenceTask(void* /*param*/) {
     float embedding[ModelRunner::kEmbeddingDim];
 
     uint32_t lastReportMs = millis();
+    uint32_t lastLivePrintMs = 0;
     uint32_t lastTipUntilMs = 0;
 
     const char* activePaceTip = "OK";
@@ -146,17 +148,8 @@ static void inferenceTask(void* /*param*/) {
 
         const uint32_t nowMs = millis();
 
-        float paceSps = 0.0f;
-        uint32_t rateElapsedMs = 0;
-
-        const bool rateOk = speechRateModelRunner.predict(
-            inferenceInput,
-            paceSps,
-            rateElapsedMs
-        );
         const float loudness = g_liveLoudness;
         const float noiseFloor = g_noiseFloor;
-        const bool isTalking = g_metricsTalking;
 
         uint32_t elapsedMs = 0;
         float rawPreFiller = 0.0f;
@@ -166,6 +159,23 @@ static void inferenceTask(void* /*param*/) {
                 wifiDashboard.updateCalibration(personalAdapter.status(), g_activeProfile);
             } else {
                 personalAdapter.adapt(baseProbs, embedding, finalProbs);
+
+                // 
+                const bool isTalking = finalProbs[0] < 0.45f;
+
+                float paceSps = 0.0f;
+                uint32_t rateElapsedMs = 0;
+                bool rateOk = false;
+
+                // only predict rate when it is likely that a user is speaking
+                if (isTalking) {
+                    rateOk = speechRateModelRunner.predict(
+                        inferenceInput,
+                        paceSps,
+                        rateElapsedMs
+                    );
+                }
+                                
                 g_lastSnap = speechCoach.update(
                     inferenceInput,
                     finalProbs,
@@ -176,7 +186,7 @@ static void inferenceTask(void* /*param*/) {
                 g_hasSnap = true;
 
                 // Feed Mariska's per-profile CoachingEngine whenever the user is speaking
-                if (rateOk && (isTalking || finalProbs[0] < 0.45f)) {
+                if (rateOk && isTalking) {
                     if (coachingEngine.update(nowMs, paceSps, loudness)) {
                         Serial.printf(
                             "CoachingEngine [%s]: saved 60s baseline (%.2f syl/s, loudness %.1f)\n",
@@ -210,66 +220,90 @@ static void inferenceTask(void* /*param*/) {
                     finalProbs,
                     personalAdapter.status(),
                     pace,
-                    elapsedMs,
+                    elapsedMs + rateElapsedMs,
                     microphone.getOverflowCount(),
                     modelRunner.hasPreFillerHead()
                 );
 
                 const char* label = ModelRunner::kClassNames[g_lastSnap.labelIdx];
-                const char* tag = "";
+
+                const char* alert = "-";
+
                 if (g_lastSnap.newFillerEvent) {
-                    tag = (g_lastSnap.labelIdx == 2) ? "  <-- FILLER (UH)" : "  <-- FILLER (UM)";
+                    alert = g_lastSnap.labelIdx == 2 ? "FILLER (UH)" : "FILLER (UM)";
                 } else if (g_lastSnap.earlyWarning) {
-                    tag = "  <-- EARLY WARNING (SLOW DOWN)";
-                } else if (strcmp(activePaceTip, "OK") != 0) {
-                    tag = (strcmp(activePaceTip, "TOO FAST") == 0)
-                              ? "  <-- PACE: TOO FAST"
-                              : "  <-- PACE: TOO SLOW";
+                    alert = "EARLY WARNING";
                 } else if (g_lastSnap.longPauseActive) {
-                    tag = "  <-- LONG PAUSE";
+                    alert = "LONG PAUSE";
+                } else if (strcmp(activePaceTip, "OK") != 0) {
+                    alert = activePaceTip;
                 }
 
-                if (Serial && Serial.availableForWrite() >= 180) {
+                const bool immediateEvent =
+                    g_lastSnap.newFillerEvent || g_lastSnap.earlyWarning;
+
+                if ((nowMs - lastLivePrintMs >= 1000 || immediateEvent) &&
+                    Serial && Serial.availableForWrite() >= 180) {
+
+                    lastLivePrintMs = nowMs;
+
                     Serial.printf(
-                        "[%2lu ms|%s|%s] %-7s %4.0f%% | pace:%3.1f | risk:%3.0f%% | fluency:%3.0f (%s)%s\n",
-                        static_cast<unsigned long>(elapsedMs),
+                        "\n[%s | %lu ms] %-7s (%3.0f%%)\n",
                         g_activeProfile,
-                        personalAdapter.isCalibrated() ? "SGD " : "BASE",
+                        static_cast<unsigned long>(elapsedMs),
                         label,
-                        g_lastSnap.confidence * 100.0f,
-                        paceSps,
-                        g_lastSnap.hesitationRisk * 100.0f,
-                        g_lastSnap.fluencyScore,
-                        g_lastSnap.deliveryTag,
-                        tag
+                        g_lastSnap.confidence * 100.0f
                     );
+
                     Serial.printf(
-                        "@JSON {\"type\":\"step\",\"ms\":%lu,\"profile\":\"%s\",\"adapted\":%s,"
-                        "\"label\":\"%s\",\"probs\":[%.3f,%.3f,%.3f,%.3f],\"risk\":%.3f,"
-                        "\"pace\":%.2f,\"pace_tip\":\"%s\",\"early_warn\":%s,"
-                        "\"filler_event\":%s,\"long_pause\":%s,\"fluency\":%.1f,"
-                        "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
-                        "\"warns\":%u,\"style\":\"%s\"}\n",
-                        static_cast<unsigned long>(elapsedMs),
-                        g_activeProfile,
-                        personalAdapter.isCalibrated() ? "true" : "false",
-                        label,
-                        finalProbs[0], finalProbs[1], finalProbs[2], finalProbs[3],
-                        g_lastSnap.hesitationRisk,
+                        "  ML Pace:     %.2f syl/s | Talking: %s\n",
                         paceSps,
-                        activePaceTip,
-                        g_lastSnap.earlyWarning ? "true" : "false",
-                        g_lastSnap.newFillerEvent ? "true" : "false",
-                        g_lastSnap.longPauseActive ? "true" : "false",
+                        isTalking ? "YES" : "NO"
+                    );
+
+                    if (coachingEngine.calibrating()) {
+                        Serial.printf(
+                            "  Calibration: %u%%\n",
+                            static_cast<unsigned>(
+                                coachingEngine.calibrationProgressPct(nowMs)
+                            )
+                        );
+                    } else if (coachingEngine.hasBaseline()) {
+                        Serial.printf(
+                            "  Pace avg:    %.1f | Baseline: %.1f\n",
+                            coachingEngine.rollingPaceAvg(),
+                            coachingEngine.baseline().syllablesPerSecond
+                        );
+                    } else {
+                        Serial.println("  Baseline:    Not calibrated");
+                    }
+
+                    Serial.printf(
+                        "  Audio:       Level %.1f | Noise floor %.1f\n",
+                        loudness,
+                        noiseFloor
+                    );
+
+                    Serial.printf(
+                        "  Delivery:    Fluency %.0f/100 | Risk %.0f%%\n",
                         g_lastSnap.fluencyScore,
-                        g_lastSnap.expressivenessScore,
-                        g_lastSnap.fillersPerMin,
+                        g_lastSnap.hesitationRisk * 100.0f
+                    );
+
+                    Serial.printf(
+                        "  Fillers:     UH %u | UM %u | %.1f/min\n",
                         static_cast<unsigned>(g_lastSnap.uhEvents60s),
                         static_cast<unsigned>(g_lastSnap.umEvents60s),
-                        static_cast<unsigned>(g_lastSnap.awkwardPauses60s),
-                        static_cast<unsigned>(g_lastSnap.earlyWarnings60s),
-                        g_lastSnap.deliveryTag
+                        g_lastSnap.fillersPerMin
                     );
+
+                    Serial.printf(
+                        "  Inference:  KWS %lu ms | Pace %lu ms\n",
+                        static_cast<unsigned long>(elapsedMs),
+                        static_cast<unsigned long>(rateElapsedMs)
+                    );
+
+                    Serial.printf("  Alert:       %s\n", alert);
                 }
 
                 if (nowMs - lastReportMs >= 15000) {
@@ -388,10 +422,8 @@ void loop() {
     }
 
     speechMetrics.update(dcBlockedSamples, count, millis());
-    g_livePaceSps = speechMetrics.smoothedPace();
     g_liveLoudness = speechMetrics.currentLevel();
     g_noiseFloor = speechMetrics.noiseFloor();
-    g_metricsTalking = speechMetrics.talking();
 
     featureExtractor.process(samples, count);
 
