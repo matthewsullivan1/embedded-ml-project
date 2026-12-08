@@ -13,6 +13,7 @@
 #include "SpeechMetrics.h"
 #include "WifiDashboard.h"
 #include "SpeechRateModelRunner.h"
+#include "HapticFeedback.h"
 
 Microphone microphone;
 FeatureExtractor featureExtractor;
@@ -23,6 +24,7 @@ SpeechRateModelRunner speechRateModelRunner;
 PersonalAdapter personalAdapter;
 SpeechCoach speechCoach;
 WifiDashboard wifiDashboard;
+HapticFeedback haptic;
 
 using AudioConfig::SAMPLE_RATE;
 using AudioConfig::HOP_SIZE;
@@ -115,6 +117,10 @@ static void dispatchCommand(char cmd) {
         speechCoach.printReport(g_lastSnap);
     } else if (cmd == 'm' || cmd == 'M') {
         printMemoryStats();
+    } else if (cmd == 'h' || cmd == 'H') {
+        haptic.playEffect(HapticEffect::SinglePulse);
+    } else if (cmd == 'j' || cmd == 'J') {
+        haptic.playEffect(HapticEffect::DoublePulse);
     }
 }
 
@@ -139,6 +145,9 @@ static void inferenceTask(void* /*param*/) {
     while (true) {
         // Wake up when new audio window is ready OR every 15 ms to serve Wi-Fi/Serial smoothly
         const uint32_t notified = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(15));
+
+        haptic.update();
+
         handleSerialCommands();
         wifiDashboard.handleClient();
 
@@ -322,6 +331,11 @@ static void inferenceTask(void* /*param*/) {
 
 void setup() {
     Serial.begin(115200);
+
+    if (!haptic.begin()) {
+        Serial.println("Haptic initialization failed");
+    }
+
     delay(1500);
     Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + Pace Profiles) ===");
 
