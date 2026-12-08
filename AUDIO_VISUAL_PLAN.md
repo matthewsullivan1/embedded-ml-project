@@ -46,9 +46,17 @@ No existing audio model needs replacement for this extension.
     and presenter-1-only early stopping. Default `turned_away` coaching works on
     both presenters; `--posture-cues` would need balanced teammate 2 training
     data (`teammate_train_2`) to fire reliably for teammate 2.
-- Still unverified: full two-board end-to-end validation in Live Studio with the
-  speech ESP32-S3 connected alongside the camera board (plus unplug/reconnect
-  and camera obstruction checks).
+- Verified simultaneous two-board Live Studio operation over USB:
+  - Speech board: `/dev/cu.usbmodem101` (MAC `1c:db:d4:74:49:c8`), streaming
+    `type: "step"` packets (`profile: "user1"`, `DEVICE LIVE`).
+  - Camera board: `/dev/cu.usbmodem2101` (MAC `e0:72:a1:fb:57:5c`), streaming
+    `type: "vision"` packets (`On-device model`, `32-33 ms` inference).
+  - Verified live rendered UI at `http://127.0.0.1:8901` with both boards active
+    and 0 browser console errors.
+- Remaining live rehearsal checks before presenting: switch off silent
+  observation mode and start a session to observe a live `Face your audience`
+  cue while speaking turned away (> 3 s), verify camera obstruction falls back to
+  `View uncertain`, and test unplug/reconnect of each board independently.
 
 ## Approved first demonstration
 
