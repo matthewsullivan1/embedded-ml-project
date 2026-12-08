@@ -14,3 +14,5 @@ ml/datasets/raw/
 ml/artifacts/*
 !ml/artifacts/model.tflite
 docs/
+ml/datasets/vision/
+vision_firmware/include/vision_model_data.h

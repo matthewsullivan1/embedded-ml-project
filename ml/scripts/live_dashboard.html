@@ -1,0 +1,1032 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Fluent</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#08050E;--bg2:#100719;--bg3:#170C29;--bg4:#21113B;--p1:#6F42FF;--p2:#875CFF;--p3:#A17BFF;--l1:#BDA5FF;--l2:#D9CCFF;--l3:#F0EBFF;--mute:#9a8bc2;--f:"Plus Jakarta Sans","Helvetica Neue",Arial,sans-serif;--m:"JetBrains Mono",ui-monospace,Menlo,monospace;color-scheme:dark}
+:root:not([data-x]){}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg)}
+body{font:400 14px/1.45 var(--f);color:#fff;-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 70% 0,rgba(111,66,255,.22),transparent 70%),radial-gradient(50% 40% at 0 100%,rgba(135,92,255,.14),transparent 70%),linear-gradient(180deg,var(--bg2),var(--bg))}
+button,input,select{font:inherit;color:inherit}h1,h2,h3,p{margin:0}
+:focus-visible{outline:2px solid var(--l1);outline-offset:2px}
+.app{display:grid;grid-template-columns:224px 1fr;height:100dvh;padding:env(safe-area-inset-top) 0 0}
+.side{display:flex;flex-direction:column;gap:18px;padding:18px 14px;background:linear-gradient(180deg,rgba(23,12,41,.9),rgba(8,5,14,.9));box-shadow:1px 0 0 rgba(189,165,255,.08)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;letter-spacing:-.02em;padding:4px 8px}
+.logo i{width:28px;height:28px;border-radius:9px;background:radial-gradient(circle at 30% 25%,#fff 0 6%,var(--l1) 22%,var(--p2) 60%,var(--bg4));box-shadow:0 0 18px rgba(135,92,255,.7)}
+.nav{display:grid;gap:4px}
+.ni{display:flex;align-items:center;gap:12px;height:42px;padding:0 12px;border:0;border-radius:13px;background:none;color:var(--mute);font-weight:500;cursor:pointer;text-align:left}
+.ni:hover{color:#fff;background:rgba(189,165,255,.07)}
+.ni.on{color:#fff;background:linear-gradient(135deg,rgba(135,92,255,.55),rgba(111,66,255,.25));box-shadow:0 0 22px rgba(111,66,255,.4),inset 0 1px 0 rgba(217,204,255,.3)}
+svg.i{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sf{margin-top:auto;display:grid;gap:10px}
+.dev{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:12px;background:rgba(189,165,255,.06);font:500 12px var(--m);color:var(--mute);letter-spacing:.04em}
+.dev b{width:7px;height:7px;border-radius:50%;background:var(--p3);box-shadow:0 0 8px var(--p3)}.dev b.ok{background:#8cf0c0;box-shadow:0 0 8px #8cf0c0}.dev b.off{background:#f82325;box-shadow:0 0 8px #f82325}
+.prof{display:flex;align-items:center;gap:10px;padding:8px;border:0;border-radius:14px;background:rgba(39,23,63,.72);cursor:pointer;text-align:left}
+.prof strong{display:block;font-size:13px;line-height:1.2}.prof small{font-size:12px;color:var(--mute)}
+.av{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;color:var(--bg4);background:linear-gradient(140deg,var(--l3),var(--p3))}
+main{overflow:auto;padding:20px 24px 24px;display:flex;flex-direction:column;min-width:0}
+.page{display:none;flex:1 0 auto;flex-direction:column;gap:14px}.page.on{display:flex}
+.ph{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+h1{font:600 30px/1.1 var(--f);letter-spacing:-.03em}.ph p{color:var(--mute);margin-top:4px;font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:99px;background:rgba(189,165,255,.08);font:500 12px var(--m);letter-spacing:.06em;color:var(--l2);white-space:nowrap}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--p3);box-shadow:0 0 8px var(--p3)}
+.card{border-radius:22px;padding:16px 18px;background:linear-gradient(160deg,rgba(31,20,52,.94),rgba(17,11,30,.94));box-shadow:inset 0 1px 0 rgba(217,204,255,.12),inset 0 0 0 1px rgba(189,165,255,.09),0 10px 26px rgba(0,0,0,.35)}
+.card h2{font:600 15px var(--f);letter-spacing:-.01em;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
+.lb{font:500 12px var(--f);color:var(--mute);letter-spacing:.02em}.mono{font-family:var(--m);font-size:12px;color:var(--l1)}
+.big{font:500 34px/1 var(--f);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.live{flex:1 0 auto;display:grid;gap:14px;grid-template-columns:minmax(0,2.1fr) minmax(260px,1fr);grid-template-rows:minmax(360px,1fr) auto auto;grid-template-areas:"stage side" "ctl side" "extra side"}
+.stage{grid-area:stage;position:relative;padding:0;overflow:hidden;background:radial-gradient(55% 50% at 50% 62%,rgba(111,66,255,.3),transparent 72%),radial-gradient(40% 30% at 50% 18%,rgba(161,123,255,.2),transparent 70%),#0b0714}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.tl,.tr{position:absolute;top:16px;z-index:2;font:500 12px var(--m);letter-spacing:.14em;color:var(--mute);text-transform:uppercase}.tl{left:18px;display:flex;gap:8px;align-items:center}.tl i{width:6px;height:6px;border-radius:50%;background:var(--p3);box-shadow:0 0 8px var(--p3)}.tr{right:18px;font-size:13px;color:var(--l2)}
+.hint{position:absolute;bottom:14px;left:0;right:0;text-align:center;font-size:12px;color:var(--mute);z-index:2;padding:0 16px}
+.ctl{grid-area:ctl;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sp{flex:1}
+.pbtn{position:relative;height:46px;padding:0 26px;border:1px solid rgba(217,204,255,.3);border-radius:14px;cursor:pointer;font-weight:600;background:linear-gradient(135deg,#7a4df5,#5f33dd);box-shadow:0 0 26px rgba(111,66,255,.55),inset 0 1px 0 rgba(255,255,255,.35);transition:transform 140ms cubic-bezier(.23,1,.32,1),background-color 140ms ease,color 140ms ease,filter 140ms ease}
+.pbtn:hover{filter:brightness(1.12)}.pbtn:active,.gbtn:active{transform:scale(.97)}.pbtn.sm{height:36px;padding:0 16px;font-size:13px;border-radius:11px}
+.gbtn{height:38px;padding:0 16px;border:0;border-radius:12px;background:rgba(189,165,255,.1);cursor:pointer;font-weight:500;font-size:13px;transition:transform 140ms cubic-bezier(.23,1,.32,1),background-color 140ms ease,color 140ms ease}.gbtn:hover:not(:disabled){background:rgba(189,165,255,.2)}.gbtn:disabled{opacity:.35;cursor:not-allowed}.gbtn[aria-pressed=true]{background:rgba(135,92,255,.4)}
+.ctl .gbtn{height:46px}
+.extra{grid-area:extra;display:grid;gap:12px}
+.rs{grid-area:side;display:flex;flex-direction:column;gap:14px}.rs .card{flex:none}
+.mg{display:grid;grid-template-columns:1fr 1fr;gap:16px 10px}.mg>div{display:grid;gap:6px}
+.pr{display:grid;grid-template-columns:76px 1fr 28px;gap:10px;align-items:center;padding:5px 0}.pr b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pr em{font:500 12px var(--m);font-style:normal;text-align:right}
+.bar{height:5px;border-radius:9px;background:rgba(189,165,255,.12);overflow:hidden;position:relative}.bar i{display:block;height:100%;width:0;border-radius:9px;background:linear-gradient(90deg,var(--p1),var(--l1));box-shadow:0 0 10px var(--p3)}
+.cmp{position:relative;margin:12px 0 6px;height:8px;border-radius:9px;background:rgba(189,165,255,.12)}.cmp i{position:absolute;left:0;top:0;bottom:0;border-radius:9px;background:linear-gradient(90deg,var(--p1),var(--l1));box-shadow:0 0 10px var(--p3);transition:width .4s}.cmp s{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--l3);border-radius:2px}
+.note{font-size:12px;color:var(--l2)}
+details.card{padding:0}details summary{list-style:none;cursor:pointer;padding:14px 18px;font:600 14px var(--f);display:flex;justify-content:space-between;align-items:center}details summary::-webkit-details-marker{display:none}details summary:after{content:"+";color:var(--l1);font-size:18px}details[open] summary:after{content:"–"}
+.dg{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 22px;padding:2px 18px 18px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px}.row.v{flex-direction:column;align-items:stretch;gap:6px}.row .mono{min-width:50px;text-align:right}
+.rng{display:flex;align-items:center;gap:10px}.rng input{flex:1;accent-color:var(--p3)}
+.sw{position:relative;flex:none;width:40px;height:24px}.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;width:100%;height:100%}.sw span{display:block;height:100%;border-radius:99px;background:rgba(8,5,14,.6);box-shadow:inset 0 0 0 1px rgba(189,165,255,.18);transition:.2s}.sw span:after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}.sw input:checked+span{background:var(--p1);box-shadow:0 0 12px rgba(111,66,255,.6)}.sw input:checked+span:after{transform:translateX(16px)}
+.btns{display:flex;gap:6px;flex-wrap:wrap}.btns .gbtn{height:32px;padding:0 12px;font-size:12px}
+.inp,.sel{width:100%;height:34px;padding:0 12px;border:0;border-radius:10px;background:rgba(8,5,14,.55);box-shadow:inset 0 0 0 1px rgba(189,165,255,.14);font-size:13px}.sel option{background:var(--bg3)}
+.ir{display:grid;grid-template-columns:48px 1fr auto;gap:10px;padding:6px 0;font-size:13px;align-items:center}
+.vg{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;align-content:start}.vc{display:grid;gap:14px;align-content:start}
+.pc{display:flex;align-items:center;gap:14px;margin-bottom:12px}.pc .av{width:56px;height:56px;font-size:18px}.pc input{font:600 18px var(--f);background:none;border:0;border-bottom:1px dashed rgba(189,165,255,.3);width:100%;padding:2px 0}
+.er{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center;padding:7px 0;border-top:1px solid rgba(189,165,255,.08)}.er .sel{background:transparent;box-shadow:none;padding:0 4px;height:30px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.chip{height:28px;padding:0 12px;border:0;border-radius:99px;background:rgba(189,165,255,.08);color:var(--l2);font-size:12px;cursor:pointer}.chip.on{background:rgba(135,92,255,.5);color:#fff}
+.cal{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:22px;background:radial-gradient(60% 55% at 50% 38%,rgba(111,66,255,.35),transparent 75%),linear-gradient(160deg,rgba(45,27,74,.85),rgba(27,14,46,.75))}
+.orb{position:relative;width:168px;height:168px;border-radius:50%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:radial-gradient(circle at 30% 22%,#fff 0 3%,rgba(217,204,255,.55) 9%,transparent 30%),radial-gradient(circle at 74% 78%,rgba(189,165,255,.7),transparent 30%),radial-gradient(circle at 50% 55%,#1a0d33 30%,#4b2f97 68%,var(--p3));box-shadow:0 0 60px rgba(111,66,255,.6),inset 0 -14px 28px rgba(8,5,14,.55);animation:fl 7s ease-in-out infinite}
+.orb:after{content:"";position:absolute;inset:6px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(217,204,255,.4)}
+@keyframes fl{50%{transform:translateY(-8px)}}.orb b{font:500 52px/1 var(--f)}.orb span{font:500 12px var(--m);letter-spacing:.16em;text-transform:uppercase;color:var(--l2)}
+.m4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.m4 .card{padding:14px}.m4 .big{font-size:26px;margin-top:6px}
+.pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.ex{display:flex;flex-direction:column;gap:8px;padding:18px}.ex p{color:var(--mute);font-size:13px;flex:1}.ex h3{font:600 17px var(--f);letter-spacing:-.015em}.ex svg.i{width:26px;height:26px;color:var(--p3)}
+.ex footer{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+.ex.rec{background:linear-gradient(145deg,rgba(135,92,255,.85),rgba(70,38,150,.8));box-shadow:0 0 40px rgba(111,66,255,.4),inset 0 1px 0 rgba(255,255,255,.3)}.ex.rec svg.i,.ex.rec p{color:var(--l3)}.ex.rec .gbtn{background:rgba(255,255,255,.92);color:var(--bg4);font-weight:600}
+#toast{position:fixed;left:50%;bottom:26px;translate:-50% 20px;opacity:0;padding:10px 20px;border-radius:99px;background:#fff;color:var(--bg4);font-weight:500;font-size:13px;transition:opacity 180ms cubic-bezier(.23,1,.32,1),translate 180ms cubic-bezier(.23,1,.32,1);z-index:90;pointer-events:none;max-width:90vw}#toast.show{opacity:1;translate:-50% 0}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.prog{position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:0;background:rgba(189,165,255,.1);z-index:2}.prog i{transition:width .5s linear;border-radius:0}.prof>span:last-child{min-width:0}.prof strong,.chip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip{max-width:170px}.gbtn.arm{background:rgba(248,35,37,.28)}.chip:hover{background:rgba(189,165,255,.18)}.chip.on:hover{background:rgba(135,92,255,.65)}.prof:hover{background:rgba(58,36,92,.85)}summary:hover{color:var(--l3)}@media(pointer:coarse){.btns .gbtn,.chip,.inp,.sel{min-height:44px}.ctl .gbtn,.pbtn{min-height:48px}}
+/* AURA-style layer */
+:root{--serif:"Instrument Serif","Cormorant Garamond",Georgia,serif}
+body{padding:10px;background:radial-gradient(75% 55% at 15% -5%,rgba(111,66,255,.38),transparent 65%),radial-gradient(60% 50% at 100% 105%,rgba(176,86,255,.24),transparent 70%),#09050f}
+.app{height:calc(100dvh - 20px);border-radius:28px;overflow:hidden;box-shadow:0 0 0 1px rgba(160,130,230,.42),0 30px 90px rgba(0,0,0,.55);background:linear-gradient(180deg,rgba(18,10,32,.55),rgba(9,5,15,.7))}
+h1{font:400 44px/1 var(--serif);letter-spacing:-.01em}.card h2{font:400 22px/1.1 var(--serif);letter-spacing:0}
+.hint{font:italic 400 16px var(--serif);color:var(--l2)}.pc input{font:400 24px var(--serif)}
+.ni.on{background:#f3edff;color:#1b0f33;box-shadow:0 6px 22px rgba(111,66,255,.35)}
+.card{background:linear-gradient(160deg,rgba(31,20,52,.94),rgba(17,11,30,.94));box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 0 0 1px rgba(190,165,255,.12),0 10px 28px rgba(0,0,0,.35)}
+.stage{background:radial-gradient(55% 50% at 50% 62%,rgba(124,70,255,.32),transparent 72%),radial-gradient(40% 30% at 50% 16%,rgba(200,110,255,.2),transparent 70%),#0a0612}
+.pbtn{height:48px;padding:0 28px;border:0;border-radius:99px;background:#fff;color:#1b0f33;box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.5)}.pbtn:hover{filter:none;background:#efe8ff}
+.gbtn{border-radius:99px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(190,165,255,.28)}.gbtn:hover:not(:disabled){background:rgba(255,255,255,.15)}.ctl .gbtn{height:48px;padding:0 22px}
+.pill{background:transparent;box-shadow:inset 0 0 0 1px rgba(200,180,255,.35)}
+.chip{background:transparent;color:#fff;box-shadow:inset 0 0 0 1px rgba(200,180,255,.42)}.chip.on{background:rgba(160,120,255,.28);box-shadow:inset 0 0 0 1px #d9ccff}
+.cal{background:radial-gradient(60% 55% at 50% 36%,rgba(150,90,255,.35),transparent 75%),linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.03))}
+.orb{background:radial-gradient(circle at 30% 22%,rgba(255,255,255,.85) 0 3%,transparent 16%),conic-gradient(from 200deg,#5b2fe0,#c04dff,#ff86d6,#59d3ff,#5b2fe0);box-shadow:0 0 70px rgba(150,90,255,.55),inset 0 -14px 30px rgba(10,5,25,.5)}
+.orb:before{content:"";position:absolute;inset:14%;border-radius:50%;background:radial-gradient(circle,rgba(12,6,26,.75),rgba(12,6,26,.35) 70%,transparent)}.orb b,.orb span{position:relative}
+.ex{position:relative;min-height:200px;gap:8px}.ex h2{font:400 28px/1.05 var(--serif);padding-right:44px;margin:0}.ex p{color:rgba(255,255,255,.74)}
+.ex .ib{position:absolute;top:16px;right:16px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.15)}.ex .ib svg.i{width:17px;height:17px;color:#fff}
+.ex .meta{display:flex;align-items:center;gap:6px;font-size:12px;color:rgba(255,255,255,.8)}.ex .meta svg.i{width:13px;height:13px;color:inherit}
+.ex footer{justify-content:flex-start}.ex .gbtn{background:#fff;color:#1b0f33;font-weight:600;box-shadow:none}
+.ex.t0{background:linear-gradient(135deg,rgba(168,92,230,.6),rgba(84,48,160,.6))}.ex.t1{background:linear-gradient(135deg,rgba(60,140,110,.55),rgba(30,70,80,.6))}.ex.t2{background:linear-gradient(135deg,rgba(76,96,200,.55),rgba(44,40,120,.6))}.ex.t3{background:linear-gradient(135deg,rgba(190,90,170,.45),rgba(90,40,120,.55))}.ex.t4{background:linear-gradient(135deg,rgba(50,130,160,.5),rgba(40,60,130,.55))}.ex.t5{background:linear-gradient(135deg,rgba(110,80,220,.5),rgba(50,30,110,.6))}
+.ex.rec{background:linear-gradient(135deg,rgba(181,120,255,.88),rgba(104,58,225,.88));box-shadow:0 0 44px rgba(140,90,255,.4),inset 0 1px 0 rgba(255,255,255,.35)}
+@media(max-width:1100px){.m4{grid-template-columns:1fr 1fr}}
+@media(max-width:860px){
+.app{grid-template-columns:1fr}.side{position:fixed;z-index:50;left:0;right:0;bottom:0;flex-direction:row;padding:8px 10px calc(8px + env(safe-area-inset-bottom));gap:0;background:rgba(14,8,24,.92);backdrop-filter:blur(18px);box-shadow:0 -1px 0 rgba(189,165,255,.1)}
+.logo,.sf{display:none}.nav{display:flex;width:100%;gap:4px}.ni{flex:1;flex-direction:column;gap:3px;height:52px;justify-content:center;font-size:11px;padding:0}
+main{padding:14px 14px 92px}h1{font-size:26px}
+.live{grid-template-columns:1fr;grid-template-rows:none;grid-template-areas:"stage" "side" "ctl" "extra"}.stage{min-height:340px}
+.vg{grid-template-columns:1fr}.ctl .pbtn,.ctl .gbtn{flex:1}}
+@media(max-width:860px){body{padding:0}.app{height:100dvh;border-radius:0;box-shadow:none}h1{font-size:34px}.side{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));border-radius:28px;padding:6px;background:rgba(22,13,38,.84);box-shadow:inset 0 0 0 1px rgba(190,165,255,.22),0 14px 40px rgba(0,0,0,.5)}.ni{border-radius:22px}main{padding-bottom:108px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== AURA dark v2: black base, gradient spots ===== */
+:root{--mute:#a595cc}
+html,body{background:#040208}
+body{padding:10px;background:radial-gradient(55% 45% at 6% 0,rgba(111,66,255,.42),transparent 70%),radial-gradient(50% 50% at 100% 100%,rgba(150,70,235,.4),transparent 70%),radial-gradient(28% 24% at 60% 40%,rgba(70,40,170,.18),transparent 70%),#040208}
+.app{border-radius:36px;box-shadow:0 0 0 1.5px rgba(135,110,215,.75),0 0 70px rgba(111,66,255,.22),0 30px 90px rgba(0,0,0,.7);background:radial-gradient(42% 38% at 18% 0,rgba(111,66,255,.3),transparent 70%),radial-gradient(40% 40% at 100% 100%,rgba(150,70,235,.26),transparent 70%),radial-gradient(30% 30% at 0 100%,rgba(40,90,170,.14),transparent 70%),#050309}
+.side{background:rgba(255,255,255,.015);box-shadow:1px 0 0 rgba(255,255,255,.06)}
+.ni.on{background:#fff;color:#0a0612;box-shadow:0 0 28px rgba(150,110,255,.35)}
+.dev,.prof{background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}.dev{font-family:var(--f);letter-spacing:0}.prof:hover{background:rgba(255,255,255,.1)}
+.ph{display:block;position:relative;padding:8px 4px 4px;max-width:none}.ph>div{max-width:620px}
+.ph .pill{position:absolute;right:0;top:6px}
+.hi{display:block;font:400 14px var(--f);color:var(--mute);margin-bottom:6px}
+h1{font:400 54px/.98 var(--serif);letter-spacing:-.015em}.ph p{margin-top:10px;font-size:14px;color:var(--mute);max-width:46ch}
+.pill{box-shadow:inset 0 0 0 1px rgba(200,180,255,.35);font-family:var(--f);letter-spacing:0;text-transform:none}
+.card{border-radius:24px;background:linear-gradient(160deg,rgba(28,18,48,.94),rgba(14,9,25,.96));box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 12px 30px rgba(0,0,0,.45)}
+.rs .card:nth-child(1){background:radial-gradient(75% 90% at 100% 0,rgba(140,80,255,.34),transparent 70%),linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015))}
+.rs .card:nth-child(2){background:radial-gradient(70% 80% at 0 100%,rgba(60,150,120,.3),transparent 70%),linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015))}
+.rs .card:nth-child(3){background:radial-gradient(75% 90% at 100% 100%,rgba(70,90,210,.36),transparent 70%),linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015))}
+.stage{background:radial-gradient(55% 45% at 50% 24%,rgba(130,70,255,.34),transparent 72%),radial-gradient(50% 35% at 50% 100%,rgba(190,80,230,.22),transparent 72%),#06030c}
+.tl,.tr{text-transform:none;letter-spacing:0;font-family:var(--f);font-size:12px}
+.tl i{background:#c28bff;box-shadow:0 0 10px #c28bff}
+.hint{font:italic 400 17px var(--serif);color:var(--l2)}
+.chip{box-shadow:inset 0 0 0 1px rgba(200,180,255,.5)}.chip:nth-child(2n){box-shadow:inset 0 0 0 1px rgba(236,120,220,.65)}.chip:nth-child(3n){box-shadow:inset 0 0 0 1px rgba(120,190,255,.6)}
+.chip.on{background:rgba(160,120,255,.26);box-shadow:inset 0 0 0 1px #d9ccff}
+.gbtn{background:rgba(255,255,255,.05)}.gbtn[aria-pressed=true]{background:rgba(160,120,255,.3)}
+.pbtn{background:#fff;color:#0a0612;box-shadow:0 0 34px rgba(150,110,255,.4)}.pbtn:hover{background:#efe8ff}
+.bar{background:rgba(255,255,255,.08)}.bar i,.cmp i{background:linear-gradient(90deg,#7b4dff,#e07bff);box-shadow:0 0 12px rgba(190,110,255,.6)}
+.cal{background:radial-gradient(65% 55% at 50% 40%,rgba(150,80,255,.4),transparent 75%),linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.015))}
+.inp,.sel{background:rgba(255,255,255,.05)}.sw span{background:rgba(255,255,255,.12)}
+details.card{background:linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.015))}
+#toast{background:#fff;color:#0a0612}
+@media(max-width:860px){body{padding:0}.app{box-shadow:none}h1{font-size:40px}.ph .pill{position:static;margin-top:12px}.side{background:rgba(10,6,18,.9);box-shadow:inset 0 0 0 1px rgba(190,165,255,.25),0 14px 40px rgba(0,0,0,.6)}}
+.confidence-row{display:grid;grid-template-columns:56px minmax(0,1fr) 42px;gap:10px;align-items:center;padding:5px 0;font-size:13px}
+.confidence-row output{text-align:right;font:500 12px var(--m);font-variant-numeric:tabular-nums;color:var(--l2)}
+.confidence-note{margin-top:10px}
+.session-intro{display:grid;gap:6px;width:100%;font-size:14px;color:var(--l2)}
+.session-intro strong{color:#fff;font-weight:600}
+.connection-help{font-size:13px;color:var(--l2);padding:0 4px}
+.stage.is-offline{min-height:210px;display:grid;place-items:center}
+.stage.is-offline canvas,.stage.is-offline .tl,.stage.is-offline .tr,.stage.is-offline .prog,.stage.is-offline .hint{display:none}
+.offline-setup{display:none;position:relative;z-index:2;max-width:34ch;text-align:center;padding:24px;color:var(--l2);line-height:1.6}
+.offline-setup strong{display:block;color:#fff;font:400 28px/1.1 var(--serif);margin-bottom:10px}
+.stage.is-offline .offline-setup{display:block}
+.confidence-details summary{padding:0;margin:0;font:400 22px/1.1 var(--serif)}
+details.card.confidence-details{padding:16px 18px}
+.confidence-details[open] summary{margin-bottom:12px}
+.cal-status{max-width:42ch;margin:0;text-align:center;font-size:13px;color:var(--l2)}
+.risk-card[data-tone="low"]{background:rgba(55,128,96,.17);box-shadow:inset 0 0 0 1px rgba(126,220,168,.42)}
+.risk-card[data-tone="moderate"]{background:rgba(149,104,38,.18);box-shadow:inset 0 0 0 1px rgba(246,193,111,.5)}
+.risk-card[data-tone="elevated"]{background:rgba(154,78,38,.22);box-shadow:inset 0 0 0 1px rgba(255,161,112,.62)}
+.risk-card[data-tone="low"] strong{color:#a7e8c2}
+.risk-card[data-tone="moderate"] strong{color:#f7d59b}
+.risk-card[data-tone="elevated"] strong{color:#ffbc97}
+.risk-status-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ph .risk-status-row{margin-top:18px;max-width:none;width:100%}
+.risk-status-row .risk-card{display:grid;gap:7px;min-width:0;padding:17px 20px}
+.risk-status-row .risk-card strong{font:500 21px/1.2 var(--f)}
+.risk-status-row .risk-card .note{color:var(--l2)}
+@media(max-width:620px){.risk-status-row{grid-template-columns:repeat(2,minmax(0,1fr))}.risk-status-row .risk-card{padding:14px}.risk-status-row .risk-card:last-child{grid-column:1/-1}}
+.adapt-guide{width:100%;padding:14px 18px;text-align:left;border-radius:16px;background:rgba(255,255,255,.05)}
+.adapt-guide h3{font:600 14px var(--f);margin:0 0 10px}
+.adapt-guide ol{margin:0;padding-left:20px;color:var(--l2);font-size:13px;line-height:1.65}
+.cal-step{width:100%;padding:12px 16px;border-radius:12px;background:rgba(160,120,255,.16);font-size:14px;line-height:1.5;color:#fff}
+.live{grid-template-columns:minmax(0,2.1fr) minmax(320px,1fr);grid-template-rows:clamp(430px,60vh,680px) min-content min-content;grid-template-areas:"stage side" "ctl side" "extra side";align-content:start}
+.live.offline{grid-template-rows:clamp(360px,52vh,600px) min-content min-content}
+.live.offline .rs>.card:not(:first-child),.live.offline .rs>details{display:none}
+.live.offline:not(.has-session) .rs>.card:first-child .mg{display:none}
+.live .rs{display:flex;flex-direction:column;align-content:start}
+@media(max-width:1180px){.live,.live.offline{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "ctl" "side" "extra";grid-template-rows:none}.live .stage{min-height:clamp(360px,55vh,600px)}.live.offline .stage.is-offline{min-height:300px}.live .rs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.live .rs{grid-template-columns:1fr}.live .stage{min-height:clamp(250px,46vh,410px)}}
+.ctl{align-content:start}
+.ex .gbtn{min-height:44px}
+.pbtn:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
+.ctl .pbtn:active,.ctl .gbtn:active,.ex .gbtn:active{transform:scale(.97)}
+@media(max-width:860px){.live,.live.offline{grid-template-areas:"stage" "ctl" "side" "extra";grid-template-rows:none}.stage{min-height:280px}.ctl{align-items:stretch}.ctl .session-intro{flex-basis:100%}.ctl .sp{display:none}.ctl #infBtn{flex-basis:100%}}
+@media(max-width:380px){.stage{min-height:240px}.stage.is-offline{min-height:180px}.stage .hint{position:absolute;bottom:14px;left:0;right:0;margin:0;font-size:14px}.stage canvas{max-width:100%}}
+.sl-btns{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.sl-btn{border:1px solid rgba(189,165,255,.22);background:rgba(189,165,255,.08);color:var(--l2);padding:7px 12px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;transition:background-color 120ms ease}
+.sl-btn:hover:not(:disabled){background:rgba(135,92,255,.28);color:#fff}
+.sl-btn:disabled{opacity:.4;cursor:not-allowed}
+.sl-btn.on{background:linear-gradient(135deg,rgba(135,92,255,.65),rgba(111,66,255,.35));border-color:rgba(217,204,255,.5);color:#fff}
+.sl-btn.sm{padding:4px 8px;font-size:11px;border-radius:7px}
+.sl-btn.danger{border-color:rgba(255,136,155,.35);color:#ffb4c2}
+.sl-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+.sl-table th,.sl-table td{padding:6px 6px;border-bottom:1px solid rgba(189,165,255,.1);text-align:left}
+.sl-table th{color:var(--mute);font-size:11px;font-weight:600}
+.sl-log{margin-top:10px;padding:10px;border-radius:12px;background:rgba(8,5,14,.75);border:1px solid rgba(189,165,255,.12);font:500 11px/1.55 var(--m);color:var(--l2);max-height:130px;overflow-y:auto}
+.cw-row{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.cw-row .inp{flex:1;height:38px}
+.cw-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(189,165,255,.12);margin-top:8px}
+.cw-word{font-weight:600;font-size:14px;color:#fff}
+.cw-meta{font:500 11px var(--m);color:var(--mute)}
+.cal-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%}
+.pill-group{position:absolute;right:0;top:6px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.ph .pill-group .pill{position:static}
+.pill.vis i{background:#6ef5b5;box-shadow:0 0 8px #6ef5b5}
+.pill.vis.off i{background:#ff7d6b;box-shadow:0 0 8px #ff7d6b}
+.ph .vision-kpi-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px;max-width:none;width:100%}
+.vision-kpi-row .risk-card{display:grid;gap:6px;min-width:0;padding:15px 18px}
+.vision-kpi-row .risk-card strong{font:500 20px/1.2 var(--f)}
+.kpi-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kpi-badge{font:500 11px var(--m);padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.08);color:var(--l2);white-space:nowrap;flex:none}
+.live{grid-template-columns:minmax(0,1.28fr) minmax(420px,1fr)}
+.vision-viewport{position:relative;width:100%;aspect-ratio:1/1;border-radius:18px;overflow:hidden;background:radial-gradient(60% 60% at 50% 45%,rgba(90,56,160,.25),#06030c);border:1px solid rgba(189,165,255,.22);margin-bottom:12px}
+.vision-viewport img{width:100%;height:100%;object-fit:cover;display:block}
+.vision-viewport canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.v-hud-top{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;pointer-events:none;z-index:2}
+.v-chip{font:500 11px var(--m);padding:4px 9px;border-radius:99px;background:rgba(8,5,16,.74);border:1px solid rgba(255,255,255,.16);color:#f2ecff;backdrop-filter:blur(8px)}
+.v-chip.ok{border-color:rgba(110,245,181,.5);color:#9df8cc}
+.v-tip-bar{position:absolute;left:10px;right:10px;bottom:10px;padding:9px 12px;border-radius:12px;background:rgba(8,5,16,.82);border:1px solid rgba(189,165,255,.25);font-size:12px;line-height:1.35;color:#fff;backdrop-filter:blur(10px);z-index:2}
+.v-tip-bar[data-tone="low"]{border-color:rgba(110,245,181,.55);background:rgba(14,44,32,.84)}
+.v-tip-bar[data-tone="moderate"]{border-color:rgba(246,193,111,.6);background:rgba(56,38,14,.86)}
+.v-tip-bar[data-tone="elevated"]{border-color:rgba(255,125,107,.7);background:rgba(62,22,18,.88)}
+.v-offline{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:20px;text-align:center;color:var(--l2);background:rgba(8,5,16,.72);z-index:3}
+.v-offline strong{color:#fff;font:500 17px var(--f)}
+.v-offline[hidden]{display:none}
+.vision-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.vision-bars{display:grid;gap:8px;margin-bottom:12px}
+.v-metric{display:grid;grid-template-columns:92px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:12px}
+.v-metric output{text-align:right;font:500 12px var(--m);color:var(--l2)}
+.v-bar-good i{background:linear-gradient(90deg,#39b980,#7cf5be);box-shadow:0 0 10px rgba(110,245,181,.45)}
+.v-bar-warn i{background:linear-gradient(90deg,#d8902c,#ffd17c);box-shadow:0 0 10px rgba(246,193,111,.45)}
+.v-bar-issue i{background:linear-gradient(90deg,#d9483b,#ff8c78);box-shadow:0 0 10px rgba(255,125,107,.5)}
+.v-edge-box{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(189,165,255,.12);display:grid;gap:4px;margin-bottom:10px}
+.v-edge-box .big{font-size:18px}
+@media(max-width:1180px){.live,.live.offline{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.pill-group{position:static;margin-top:10px;justify-content:flex-start}.vision-kpi-row{grid-template-columns:repeat(2,minmax(0,1fr))}.vision-kpi-row .risk-card:last-child{grid-column:1/-1}}
+</style></head><body>
+<div class="app">
+<aside class="side"><div class="logo"><i></i>Fluent</div>
+<nav class="nav" aria-label="Primary">
+<button class="ni on" aria-current="page" data-route="live"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4"/></svg><span>Live</span></button>
+<button class="ni" aria-current="false" data-route="voice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>My Voice</span></button>
+<button class="ni" aria-current="false" data-route="practice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/></svg><span>Practice</span></button></nav>
+<div class="sf"><div class="dev"><b id="devDot"></b><span id="devTxt"></span></div><div class="dev"><b id="visDot" class="off"></b><span id="visTxt">VISION OFFLINE</span></div>
+<button id="prof" class="prof" aria-label="Active device profile"><span class="av" id="av">—</span><span><strong id="pn"></strong><small>Device profile</small></span></button></div></aside>
+<main>
+<section id="page-live" class="page on">
+<header class="ph"><div><span class="hi" id="hi"></span><h1>Live Studio</h1><p>Dual ESP32-S3 audio and vision coaching in real time</p></div><div class="pill-group"><span class="pill"><i></i><span id="modePill"></span></span><span class="pill vis off" id="visionPill"><i></i><span id="visionPillTxt">VISION OFFLINE</span></span></div>
+<div class="risk-status-row" aria-label="Speech feedback"><div class="card risk-card"><span class="lb">Speaking pace</span><strong id="paceLabel">Unavailable</strong><span class="note" id="paceNote">Waiting for measured pace</span></div><div class="card risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div><div class="card risk-card" id="feedbackCard" data-tone="unavailable"><span class="lb">On-screen feedback</span><strong id="feedbackLabel">No cue</strong><span class="note" id="feedbackNote">Device haptic/LED cue tracks live coaching mode</span></div></div>
+<div class="vision-kpi-row" aria-label="Vision and posture feedback"><div class="card risk-card" id="postureCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Posture &amp; alignment</span><span class="kpi-badge" id="postureScoreBadge">—</span></div><strong id="postureLabel">Waiting for video</strong><span class="note" id="postureNote">Head-to-shoulder &amp; tilt geometry</span></div><div class="card risk-card" id="gestureCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Hand gestures</span><span class="kpi-badge" id="gestureScoreBadge">—</span></div><strong id="gestureLabel">Waiting for video</strong><span class="note" id="gestureNote">Open gesture box &amp; motion tracking</span></div><div class="card risk-card" id="orientationCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Audience &amp; edge CNN</span><span class="kpi-badge" id="visionLatencyBadge">—</span></div><strong id="orientationLabel">Waiting</strong><span class="note" id="orientationNote">ESP32-S3 INT8 + head alignment</span></div></div></header>
+<div class="live">
+<div class="card stage is-offline" id="stage"><canvas id="cw" aria-hidden="true"></canvas><canvas id="cc" aria-hidden="true"></canvas><div class="bar prog" id="prog" hidden><i></i></div><div class="sr" id="sr" aria-live="polite"></div><span class="tl"><i></i><span id="src">Waiting for ESP32</span></span><span class="tr" id="stT">00:00</span><div class="hint" id="hint"></div><div class="offline-setup"><strong>Waiting for your device</strong><span>Connect the ESP32 over USB. If it is plugged in, close any serial monitor and restart the dashboard server.</span></div></div>
+<div class="ctl"><div class="session-intro"><strong id="sessionPrompt">Tell me about something you are looking forward to this week.</strong><span id="connectionHelp" class="connection-help" role="status">Connect the ESP32 over USB before starting a session.</span></div><button id="go" class="pbtn" aria-keyshortcuts="Space" title="Space" disabled>Start session</button><button id="end" class="gbtn" hidden>End session</button><span class="sp"></span><button id="infBtn" class="gbtn" aria-expanded="false" aria-controls="infP">Live inference</button></div>
+<div class="extra">
+<div id="infP" class="card" hidden><h2>Live inference <span class="mono">developer</span></h2><div id="infL"></div></div>
+<details class="card" id="demo" hidden><summary>Demo Controls</summary><div class="dg">
+<div class="row"><span>Simulation mode</span><label class="sw"><input id="swSim" type="checkbox"><span></span></label></div>
+<div class="row"><span>Microphone mode</span><label class="sw"><input id="swMic" type="checkbox"><span></span></label></div>
+<div class="row"><span>Haptic feedback</span><label class="sw"><input id="swHap" type="checkbox"><span></span></label></div>
+<div class="row v"><div class="row"><span>Audio intensity</span><span class="mono" id="intV"></span></div><div class="rng"><input id="rInt" type="range" min="20" max="100"></div></div>
+<div class="row v"><div class="row"><span>Detection threshold</span><span class="mono" id="thrV"></span></div><div class="rng"><input id="rThr" type="range" min="2" max="10"></div></div>
+<div class="row v"><span>Simulate</span><div class="btns"><button class="gbtn" data-f="um">+ Um</button><button class="gbtn" data-f="uh">+ Uh</button><button class="gbtn" data-f="er">+ Er</button><button class="gbtn" id="bHap">Trigger haptic</button></div></div>
+<div class="row v"><span>ESP32 WebSocket</span><input id="ep" class="inp" spellcheck="false"><div class="btns"><button class="gbtn" id="bCon">Connect</button><button class="gbtn" id="bDis">Disconnect</button></div></div>
+</div></details></div>
+<div class="rs">
+<div class="card" id="visionCard"><h2>Vision &amp; Posture Coach <span class="mono" id="visionStatus">Not connected</span></h2>
+<div class="vision-viewport"><img id="visionVideo" alt="Live camera feed from Vision ESP32-S3"><canvas id="poseCanvas" aria-hidden="true"></canvas>
+<div class="v-hud-top"><span class="v-chip" id="vCamChip">ESP32-S3 #2 · CAM</span><span class="v-chip" id="vPoseChip">Skeleton idle</span></div>
+<div class="v-tip-bar" id="poseTipBanner" data-tone="unavailable">Waiting for live video from Vision ESP32-S3...</div>
+<div class="v-offline" id="visionOfflineMask"><strong>Camera feed waiting</strong><span class="note">Connect Vision ESP32-S3 over USB to stream live video and skeleton posture coaching.</span></div></div>
+<div class="vision-actions"><button type="button" id="calPostureBtn" class="sl-btn">Set upright posture</button><button type="button" id="resetPostureBtn" class="sl-btn">Reset</button><button type="button" id="togSkeleton" class="sl-btn on" aria-pressed="true">Skeleton</button><button type="button" id="togGuides" class="sl-btn on" aria-pressed="true">Gesture zone</button></div>
+<div class="vision-bars">
+<div class="v-metric"><span>Posture</span><div class="bar v-bar-good" id="vPostureBar"><i></i></div><output id="vPostureOut">—</output></div>
+<div class="v-metric"><span>Hand motion</span><div class="bar v-bar-good" id="vMotionBar"><i></i></div><output id="vMotionOut">—</output></div>
+<div class="v-metric"><span>Gestures</span><div class="bar v-bar-good" id="vGestureBar"><i></i></div><output id="vGestureOut">—</output></div>
+</div>
+<div class="v-edge-box"><div class="row"><span class="lb">ESP32-S3 on-device INT8 CNN</span><span class="mono" id="vCnnMode">96x96 edge</span></div><p id="visionState" class="big">Waiting for camera board</p><p class="note" id="visionDetail">Your speech coach works independently while vision is unavailable.</p></div>
+<div class="row"><span class="lb">Combined guidance</span><span class="mono" id="fusionMode">Observing</span></div><p id="fusionCue" role="status" aria-live="polite" style="margin:4px 0 8px;font-weight:500">No combined cue</p><details><summary>Recent combined cues</summary><ol id="fusionHistory"><li class="note">No cues yet.</li></ol></details></div>
+<div class="card"><h2>Current session</h2><div class="mg"><div><span class="lb">Time</span><span class="big" id="mT">00:00</span></div><div><span class="lb">Fillers</span><span class="big" id="mF">0</span></div><div><span class="lb">Rate</span><span class="big" id="mR">0.0<small style="font-size:12px;color:var(--mute)"> / min</small></span></div><div><span class="lb">Visual pops</span><span class="big" id="mH">0</span></div></div><p class="note" id="sessionState">No session started yet.</p></div>
+<div class="card"><h2>Detected patterns</h2><div id="pats"></div></div>
+<div class="card"><h2>Speaking pace <span class="mono" id="bV"></span></h2><div class="mg"><div><span class="lb">Current · syll/s</span><span class="big" id="cV" style="font-size:28px">—</span></div><div><span class="lb">Baseline</span><span class="big" id="bV2" style="font-size:28px">—</span></div></div><div class="cmp" hidden><i id="cF"></i><s id="cM"></s></div><p class="note" id="cN">Baseline not in USB telemetry.</p></div>
+<div class="card"><h2>Fluency</h2><span class="lb">Current · / 100</span><div class="big" id="device-fluency">—</div><p class="note confidence-note">Current score reported by the ESP32.</p></div>
+<details class="card confidence-details"><summary>Model diagnostics</summary><div class="confidence-row"><span>Silence</span><div class="bar" id="confidence-silence-bar" role="progressbar" aria-label="Silence confidence" aria-valuemin="0" aria-valuemax="100"><i></i></div><output id="confidence-silence">—</output></div><div class="confidence-row"><span>Speech</span><div class="bar" id="confidence-speech-bar" role="progressbar" aria-label="Speech confidence" aria-valuemin="0" aria-valuemax="100"><i></i></div><output id="confidence-speech">—</output></div><div class="confidence-row"><span>Uh</span><div class="bar" id="confidence-uh-bar" role="progressbar" aria-label="Uh confidence" aria-valuemin="0" aria-valuemax="100"><i></i></div><output id="confidence-uh">—</output></div><div class="confidence-row"><span>Um</span><div class="bar" id="confidence-um-bar" role="progressbar" aria-label="Um confidence" aria-valuemin="0" aria-valuemax="100"><i></i></div><output id="confidence-um">—</output></div><p class="note confidence-note">Model probabilities, not filler detections.</p></details>
+</div></div></section>
+
+<section id="page-voice" class="page"><header class="ph"><div><h1>My Voice</h1><p>Personalize filler words, voice adaptation, and on-device learning</p></div></header>
+<div class="vg"><div class="vc">
+<div class="card"><h2>Profile</h2><div class="chips" id="chips"></div><div class="pc"><span class="av" id="av2">—</span><input id="pName" aria-label="Device profile name" maxlength="40" readonly></div>
+<div class="er"><label class="lb" for="pLang">Native language</label><select id="pLang" class="sel"><option>English</option><option>Nepali</option><option>Hindi</option><option>French</option><option>Spanish</option><option>Mandarin</option><option>Arabic</option><option>Other</option></select></div>
+<div class="er"><label class="lb" for="pGoal">Speaking goal</label><select id="pGoal" class="sel"><option>Present with more ease</option><option>Speak up in meetings</option><option>Everyday conversation</option><option>Job interviews</option></select></div>
+<div class="er"><label class="lb" for="pCom">English comfort</label><select id="pCom" class="sel"><option>Comfortable and growing</option><option>Confident in most situations</option><option>Building confidence</option><option>Prefer not to say</option></select></div><p class="note">Profile switching updates the ESP32 NVS profile; preferences above stay in this browser.</p></div>
+<div class="card"><h2>Custom filler words <span class="mono" id="cwCount">0 / 3</span></h2>
+<p class="note" style="margin-bottom:10px">Type any personal filler (e.g. "ani", "like", "basically"), record 5 repetitions plus brief normal speech, and the ESP32 tracks it live on-device.</p>
+<div class="cw-row"><input id="cwInput" class="inp" maxlength="15" placeholder="e.g. ani, like, basically" aria-label="Custom filler word"><button type="button" id="cwEnrollBtn" class="pbtn sm" disabled>Enroll word</button><button type="button" id="cwCancelBtn" class="sl-btn" hidden>Cancel</button></div>
+<div id="cwStep" class="cal-step" role="status" aria-live="polite">Connect your ESP32, type a word, and click Enroll word.</div>
+<div id="cwList"></div></div>
+<div class="card"><h2>Post-session corrections &amp; learning log</h2>
+<table class="sl-table"><thead><tr><th>ID</th><th>Time</th><th>Predicted</th><th>Correct on-device</th></tr></thead>
+<tbody id="slCandBody"><tr><td colspan="4" class="lb">Speak into the ESP32 mic to record candidate windows.</td></tr></tbody></table>
+<div id="slLogBox" class="sl-log">Waiting for on-device learning events...</div></div></div>
+<div class="vc"><div class="card cal"><h2 style="margin:0;justify-content:center">Voice adaptation</h2><div class="orb"><b>ESP</b><span>32-S3</span></div>
+<div><span class="lb">Personal baseline</span><div class="big" id="vB">—</div><span class="lb" id="vBaseNote">Not in USB telemetry · <b id="vL">—</b></span></div>
+<div class="adapt-guide" aria-labelledby="adapt-guide-title"><h3 id="adapt-guide-title">How to adapt your voice</h3><ol><li>Stay quiet until the first step completes.</li><li>Talk normally without fillers.</li><li>Say ‘uh’ or ‘ehh’ repeatedly.</li><li>Say ‘um’ or ‘umm’ repeatedly.</li></ol></div>
+<div class="cal-actions"><button id="cal" class="pbtn" disabled>Adapt to My Voice</button><button type="button" id="calCancelBtn" class="gbtn" disabled>Cancel</button><button type="button" id="paceCalBtn" class="gbtn" disabled>Calibrate Pace (60s)</button></div>
+<div id="calStep" class="cal-step" role="status" aria-live="polite">Connect your ESP32 to begin.</div><p id="calStatus" class="cal-status" role="status">Connect the ESP32 to adapt your voice.</p></div>
+<div class="card"><h2>On-device self-learning</h2>
+<div class="er"><span class="lb">Voice adaptation</span><span class="mono" id="personalStatus">Waiting for device</span></div>
+<div class="er"><span class="lb">Correction learning</span><span class="mono" id="slCorrStatus">Waiting for device</span></div>
+<div class="er"><span class="lb">Predictor learning</span><span class="mono" id="slPredStatus">Waiting for device</span></div>
+<div class="er"><span class="lb">Learning mode</span><span class="mono" id="slObsStatus">Waiting for device</span></div>
+<div class="er"><span class="lb">Preq. Brier (base)</span><span class="mono" id="slBrierStatus">—</span></div>
+<div class="er"><span class="lb">Haptic / LED cue</span><span class="mono" id="slHapticStatus">Waiting for device</span></div>
+<div class="sl-btns" aria-label="Self-learning device controls">
+<button type="button" class="sl-btn" id="slObsBtn" data-sl-cmd="o">Toggle observe</button>
+<button type="button" class="sl-btn" id="slHaptic1" data-sl-cmd="h">Pulse 1x</button>
+<button type="button" class="sl-btn" id="slHaptic2" data-sl-cmd="j">Pulse 2x</button>
+<button type="button" class="sl-btn" id="slSaveNvs" data-sl-cmd="f">Save NVS</button>
+<button type="button" class="sl-btn danger" id="slResetProf" data-sl-cmd="r">Reset profile</button>
+</div></div>
+<div class="m4"><div class="card"><span class="lb">Most frequent</span><div class="big" id="vMost">—</div></div><div class="card"><span class="lb">Visual pop at</span><div class="big" id="vT">5</div></div><div class="card"><span class="lb">Device sensitivity</span><div class="big" style="font-size:20px;padding-top:6px">Firmware</div></div><div class="card"><span class="lb">Sessions saved here</span><div class="big" id="vS">0</div></div></div></div></div></section>
+
+<section id="page-practice" class="page"><header class="ph"><div><h1>Practice</h1><p>Choose a speaking exercise</p></div></header><div class="pg" id="pg"></div></section>
+</main></div><div id="toast" role="status" aria-live="polite"></div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],rand=(a,b)=>a+Math.random()*(b-a);
+const fmt=s=>{s=Math.max(0,s|0);return String(s/60|0).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const KEY='fluent-usb-v1',ROUTES=['live','voice','practice'],DP='Tell me about something you are looking forward to this week.',CALP='Speak naturally for 60 seconds about your day.';
+const EX=[['Intentional Pause','60 sec','Replace a habitual filler with a deliberate pause.','Describe the last thing you learned.','<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>'],
+['Presentation Opener','5 min','Practice a clear opening with a steady pace.','Open a presentation about a project you care about.','<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'],
+['60-Second Challenge','60 sec','One minute, one idea, no pressure.','What is a small choice that made your day better?','<circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/>'],
+['Interview Answer','8 min','Build an answer with a beginning, middle and end.','Tell me about a challenge you solved.','<path d="M3 12c3-6 6-6 9 0s6 6 9 0"/>'],
+['Everyday Chat','4 min','Practice an easy, natural exchange.','Explain your favorite way to spend a free afternoon.','<path d="M4 5h16v11H9l-5 4z"/>'],
+['Storytelling','6 min','Use detail and pauses to carry a story.','Tell the story of a time you changed your mind.','<path d="M12 3l9 9-9 9-9-9z"/>'],
+['Independent Speaking','5 min','Speak without cues, reflect after.','What would you like to make more time for?','<path d="M7 17L17 7M8 7h9v9"/>']];
+const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:false,threshold:5,intensity:66,endpoint:'',sessions:0,
+profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
+live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0},prompt:DP,target:0}};
+let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
+let fusionTelemetry=null,lastFusionAt=0,lastFusionHistory='',renderedFrameSeq=0,frameLoading=false,frameLoadAt=0,showSkeleton=true,showGuides=true;
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
+const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
+const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};
+if(typeof o.endpoint!=='string'||!o.endpoint)o.endpoint=DEF.endpoint;return o}catch{return structuredClone(DEF)}}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}};
+const prof=()=>state.profiles.find(p=>p.id===state.active)||state.profiles[0];
+const ini=n=>Array.from(n.trim().split(/\s+/).map(s=>Array.from(s)[0]||'').join('')).slice(0,2).join('').toUpperCase()||'?';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('show');clearTimeout(toastH);toastH=setTimeout(()=>e.classList.remove('show'),2600)}
+function setRoute(r){if(!ROUTES.includes(r))r='live';state.route=r;$$('.page').forEach(p=>p.classList.toggle('on',p.id==='page-'+r));$$('.ni').forEach(n=>{const on=n.dataset.route===r;n.classList.toggle('on',on);n.setAttribute('aria-current',on?'page':'false')});if(r==='live'){renderLive();requestAnimationFrame(()=>E.resize())}if(r==='voice')renderVoice();save()}
+function renderRoute(){state.route==='voice'?renderVoice():state.route==='live'?renderLive():0}
+function renderShell(){const p=prof(),ok=state.connected&&!state.simulation;
+const key=`${p.name}|${ok}|${state.simulation}|${state.haptic}|${state.intensity}|${state.threshold}`;
+if(key===lastShellKey)return;lastShellKey=key;
+$('#pn').textContent=p.name;{const h=new Date().getHours();$('#hi').textContent=(h<5||h>=18?'Good evening':h<12?'Good morning':'Good afternoon')+', '+p.name.split(' ')[0]}$('#av').textContent=ini(p.name);
+$('#devDot').className=ok?'ok':state.simulation?'':'off';$('#devTxt').textContent=state.simulation?'SIMULATION':ok?'ESP32 CONNECTED':'DEVICE OFFLINE';
+$('#modePill').textContent=state.simulation?'SIMULATION ACTIVE':ok?'DEVICE LIVE':'DEVICE OFFLINE';$('#src').textContent=state.simulation?'Simulated speech':ok?'ESP32 · class confidence':'Waiting for ESP32';
+$('#swSim').checked=state.simulation;$('#swHap').checked=state.haptic;$('#ep').value=state.endpoint;$('#rInt').value=state.intensity;$('#intV').textContent=state.intensity+'%';$('#rThr').value=state.threshold;$('#thrV').textContent=state.threshold+' fillers'}
+function renderLive(){const L=state.live,fpm=L.elapsed>=5?L.total/(L.elapsed/60):0;
+drawPending=true;$('#stage').classList.toggle('is-offline',!state.connected&&!state.simulation);$('.live').classList.toggle('offline',!state.connected&&!state.simulation);$('.live').classList.toggle('has-session',!!(L.elapsed||L.running));$('#go').disabled=!state.connected&&!state.simulation;
+$('#sessionPrompt').textContent=L.prompt;$('#connectionHelp').textContent=state.connected?(L.running?'Session in progress.':L.elapsed?'Session paused.':'Ready when you are.'):state.simulation?'Simulation active.':'Connect the ESP32 over USB before starting a session.';
+$('#sessionState').textContent=L.running?'Session in progress.':L.elapsed?'Session paused. Resume or end when ready.':'No session started yet.';
+const T=L.target;$('#mT').textContent=fmt(L.elapsed);$('#stT').textContent=T?fmt(T-L.elapsed)+' left':fmt(L.elapsed);const pg=$('#prog');pg.hidden=!T;if(T)pg.firstChild.style.width=Math.min(100,L.elapsed/T*100)+'%';$('#mF').textContent=L.total;$('#mR').innerHTML=fpm.toFixed(1)+'<small style="font-size:12px;color:var(--mute)"> / min</small>';$('#mH').textContent=L.haptics;
+const off=!state.connected;$('#hint').textContent=off?'Connect the ESP32 over USB to see live events.':L.running?'Keep speaking. Find your natural rhythm.':L.elapsed?'Paused. Resume when you are ready.':L.prompt===DP?'Press start to track a session. Device detections are live.':'Your prompt is ready above. Press Start session.';
+const patsKey=JSON.stringify(L.counts);
+if(patsKey!==lastPatsKey){lastPatsKey=patsKey;const mx=Math.max(1,...Object.values(L.counts));$('#pats').innerHTML=Object.entries(L.counts).map(([k,v])=>`<div class="pr"><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><div class="bar"><i style="width:${v/mx*100}%"></i></div><em>${v}</em></div>`).join('')}
+$('#bV').textContent=devicePaceCal?`calibrating ${devicePacePct}%`:'';
+$('#bV2').textContent=devicePaceCal?`${devicePacePct}%`:deviceHasBase&&deviceBasePace!==null?deviceBasePace.toFixed(1):'—';
+$('#cV').textContent=devicePace===null?'—':devicePace.toFixed(2);
+const cmp=$('.cmp');
+if(deviceHasBase&&deviceBasePace>0&&devicePace!==null){cmp.hidden=false;$('#cF').style.width=Math.min(100,Math.max(4,(devicePace/(deviceBasePace*1.6))*100))+'%';$('#cM').style.left=(100/1.6)+'%';$('#cN').textContent=`Personal baseline ${deviceBasePace.toFixed(1)} syl/s`}
+else if(devicePaceCal){cmp.hidden=true;$('#cN').textContent=`Calibrating speaking pace baseline (${devicePacePct}%)...`}
+else{cmp.hidden=true;$('#cN').textContent='Baseline not in USB telemetry.'}
+$('#go').textContent=L.running?'Pause':L.elapsed?'Resume session':'Start session';$('#end').hidden=!L.elapsed&&!L.running;
+const infKey=JSON.stringify(inf);
+if(infKey!==lastInfKey){lastInfKey=infKey;$('#infL').innerHTML=(inf.length?inf:[{t:'00:00',e:'Listening',c:'—'}]).slice(0,8).map(i=>`<div class="ir"><span class="mono">${esc(i.t)}</span><span>${esc(i.e)}</span><span class="mono">${esc(i.c)}</span></div>`).join('')}
+E.sync(state)}
+function renderVoice(){const p=prof();
+const activeNum=p.name==='user2'?'2':p.name==='user3'?'3':'1';
+const chipsKey=`${p.name}|${state.connected}`;
+if(chipsKey!==lastVoiceChipsKey){lastVoiceChipsKey=chipsKey;$('#chips').innerHTML=['1','2','3'].map(n=>`<button type="button" class="chip${activeNum===n?' on':''}" data-sl-profile="${n}"${state.connected?'':' disabled'}>user${n}</button>`).join('')}
+$('#av2').textContent=ini(p.name);$('#pName').value=p.name;
+if(document.activeElement!==$('#pLang'))$('#pLang').value=p.lang;
+if(document.activeElement!==$('#pGoal'))$('#pGoal').value=p.goal;
+if(document.activeElement!==$('#pCom'))$('#pCom').value=p.com;
+$('#vB').textContent=devicePaceCal?`${devicePacePct}%`:deviceHasBase&&deviceBasePace!==null?deviceBasePace.toFixed(1)+' syl/s':'—';
+$('#vL').textContent=devicePace!==null?devicePace.toFixed(1)+' syl/s':'—';
+const vbNote=$('#vBaseNote');if(vbNote)vbNote.firstChild.textContent=deviceHasBase?'Saved on ESP32 · ':devicePaceCal?'Calibrating 60s baseline · ':'Not in USB telemetry · ';
+$('#vT').textContent='5';$('#vS').textContent=state.sessions;$('#personalStatus').textContent=state.connected?(deviceAdapted?'Active':'General model'):'Waiting for device';
+const topWord=Object.entries(state.live.counts).sort((a,b)=>b[1]-a[1])[0];
+$('#vMost').textContent=(topWord&&topWord[1]>0)?topWord[0]:(deviceCounts.uh+deviceCounts.um===0?'—':deviceCounts.uh>=deviceCounts.um?'uh':'um');
+const calBusy=calibrationState==='requested'||calibrationState==='progress';
+$('#cal').disabled=!state.connected||calBusy;
+const cc=$('#calCancelBtn');if(cc)cc.disabled=!state.connected||!calBusy;
+const pc=$('#paceCalBtn');if(pc){pc.disabled=!state.connected||calBusy||devicePaceCal;pc.textContent=devicePaceCal?`Pace cal ${devicePacePct}%`:'Calibrate Pace (60s)'}
+const cwe=$('#cwEnrollBtn');if(cwe)cwe.disabled=!state.connected||calBusy||cwEnrolling;
+const cws=$('#cwStep');if(cws&&!cwEnrolling&&!cwMessage)cws.textContent=state.connected?'Type a filler word above and click Enroll word to teach the ESP32.':'Connect your ESP32, type a word, and click Enroll word.';
+$('#calStep').textContent=calibrationState==='progress'?calibrationMessage:calibrationState==='requested'?'Waiting for the first instruction from the ESP32…':state.connected?'Press Adapt to My Voice to begin.':'Connect your ESP32 to begin.';$('#calStatus').textContent=calibrationState==='progress'?'Follow the current instruction until the ESP32 advances.':calibrationMessage||(state.connected?'Follow the four steps above to adapt your voice.':'Connect the ESP32 to adapt your voice.')}
+const displayState={trend:{value:'Unavailable',candidate:null,candidateAt:0,valueAt:0,lastSeen:0,samples:0},pace:{value:'Unavailable',candidate:null,candidateAt:0,valueAt:0,lastSeen:0,samples:0}};
+function settledStatus(slot,next,now,dwell=2500){
+ if(next===null){if(now-slot.lastSeen>=4500){slot.value='Unavailable';slot.valueAt=now;slot.candidate=null;slot.samples=0}return slot.value}
+ slot.lastSeen=now;
+ if(slot.candidate!==next){slot.candidate=next;slot.candidateAt=now;slot.samples=1}else slot.samples++;
+ if(slot.value!==next&&now-slot.candidateAt>=dwell&&slot.samples>=3&&now-slot.valueAt>=3000){slot.value=next;slot.valueAt=now}
+ return slot.value;
+}
+function clearSpeechStatus(){for(const slot of Object.values(displayState)){slot.value='Unavailable';slot.candidate=null;slot.lastSeen=0;slot.valueAt=0;slot.samples=0}}
+function setMetricBar(barId,outId,pct,suffix,tone){
+ const bar=$(barId),out=$(outId);if(!bar||!out)return;
+ const ok=Number.isFinite(pct);
+ const clamped=ok?Math.max(0,Math.min(100,Math.round(pct))):0;
+ bar.className='bar '+(tone==='issue'?'v-bar-issue':tone==='warn'?'v-bar-warn':'v-bar-good');
+ bar.firstElementChild.style.width=(ok?clamped:0)+'%';
+ out.textContent=ok?clamped+(suffix||''):'—';
+}
+function drawPoseSkeleton(pose){
+ const canvas=$('#poseCanvas');if(!canvas)return;
+ const rect=canvas.getBoundingClientRect();
+ const w=Math.max(1,Math.round(rect.width)),h=Math.max(1,Math.round(rect.height));
+ const dpr=Math.min(2,window.devicePixelRatio||1);
+ if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
+ const ctx=canvas.getContext('2d');if(!ctx)return;
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.clearRect(0,0,w,h);
+ if(!pose||!pose.person_present||!Array.isArray(pose.keypoints)||pose.keypoints.length<11)return;
+ const colors={good:'#6ef5b5',warn:'#ffd17c',issue:'#ff7d6b'};
+ const fills={good:'rgba(110,245,181,0.10)',warn:'rgba(255,209,124,0.13)',issue:'rgba(255,125,107,0.15)'};
+ if(showGuides&&pose.guides){
+  const gb=pose.guides.gesture_box;
+  if(gb){
+   const gx=gb.x*w,gy=gb.y*h,gw=gb.w*w,gh=gb.h*h;
+   ctx.save();
+   ctx.fillStyle=fills[gb.status]||fills.good;
+   ctx.strokeStyle=colors[gb.status]||colors.good;
+   ctx.lineWidth=1.5;ctx.setLineDash([6,5]);
+   ctx.beginPath();ctx.roundRect(gx,gy,gw,gh,10);ctx.fill();ctx.stroke();
+   ctx.setLineDash([]);
+   ctx.font='600 10px "JetBrains Mono",monospace';
+   ctx.fillStyle=colors[gb.status]||colors.good;
+   ctx.fillText(gb.active?'GESTURE ZONE · ACTIVE':'GESTURE ZONE',gx+8,Math.min(h-10,gy+14));
+   ctx.restore();
+  }
+  const sl=pose.guides.shoulder_line;
+  if(sl&&(pose.calibrated||sl.status!=='good')){
+   ctx.save();
+   ctx.strokeStyle=sl.status==='issue'?'rgba(255,125,107,0.85)':'rgba(189,165,255,0.75)';
+   ctx.lineWidth=1.5;ctx.setLineDash([5,4]);
+   const iy=sl.ideal_y*h;
+   ctx.beginPath();ctx.moveTo(sl.x1*w,iy);ctx.lineTo(sl.x2*w,iy);ctx.stroke();
+   ctx.setLineDash([]);
+   ctx.font='600 9px "JetBrains Mono",monospace';
+   ctx.fillStyle='rgba(235,225,255,0.9)';
+   ctx.fillText('UPRIGHT LINE',Math.max(8,sl.x1*w),Math.max(26,iy-5));
+   ctx.restore();
+  }
+ }
+ if(showSkeleton){
+  const kps=pose.keypoints;
+  const bones=Array.isArray(pose.bones)?pose.bones:[];
+  for(const b of bones){
+   const a=kps[b[0]],c=kps[b[1]],st=b[2]||'good';
+   if(!a||!c)continue;
+   const col=colors[st]||colors.good;
+   ctx.save();
+   ctx.strokeStyle=col;ctx.lineWidth=3.5;ctx.lineCap='round';
+   ctx.shadowColor=col;ctx.shadowBlur=10;
+   ctx.beginPath();ctx.moveTo(a[0]*w,a[1]*h);ctx.lineTo(c[0]*w,c[1]*h);ctx.stroke();
+   ctx.restore();
+  }
+  for(let i=0;i<Math.min(13,kps.length);i++){
+   const pt=kps[i];if(!pt||pt[2]<0.24)continue;
+   const x=pt[0]*w,y=pt[1]*h;
+   const isWrist=(i===9||i===10),isShoulder=(i===5||i===6);
+   let st='good';
+   if(i<=4&&pose.turned_away)st='issue';
+   else if(isShoulder&&pose.slouching)st='issue';
+   else if(isShoulder&&pose.uneven_shoulders)st='warn';
+   else if(i>=7&&i<=10&&pose.arms_crossed)st='issue';
+   else if(i>=7&&i<=10&&pose.hands_static)st='warn';
+   const col=colors[st];
+   ctx.save();
+   if(isWrist||isShoulder){
+    ctx.beginPath();ctx.arc(x,y,isWrist?9:7,0,Math.PI*2);
+    ctx.strokeStyle=col;ctx.lineWidth=2;ctx.globalAlpha=0.65;ctx.stroke();
+    ctx.globalAlpha=1;
+   }
+   ctx.beginPath();ctx.arc(x,y,isWrist?5:4,0,Math.PI*2);
+   ctx.fillStyle=col;ctx.shadowColor=col;ctx.shadowBlur=8;ctx.fill();
+   ctx.beginPath();ctx.arc(x,y,1.8,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+   ctx.restore();
+  }
+  const callouts=Array.isArray(pose.callouts)?pose.callouts:[];
+  ctx.save();
+  ctx.font='600 11px "Plus Jakarta Sans",sans-serif';
+  callouts.forEach((c,idx)=>{
+   const text=String(c.text||'');if(!text)return;
+   const col=colors[c.severity]||colors.warn;
+   const tw=ctx.measureText(text).width+24,th=24;
+   const px=Math.max(10,Math.min(w-tw-10,c.x*w-tw/2));
+   const py=Math.max(38+idx*28,Math.min(h-58,c.y*h-th/2));
+   ctx.fillStyle='rgba(10,6,20,0.88)';ctx.strokeStyle=col;ctx.lineWidth=1.5;
+   ctx.beginPath();ctx.roundRect(px,py,tw,th,99);ctx.fill();ctx.stroke();
+   ctx.beginPath();ctx.arc(px+11,py+th/2,3.5,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();
+   ctx.fillStyle='#fff';ctx.fillText(text,px+19,py+15.5);
+  });
+  ctx.restore();
+ }
+}
+function renderFusion(){
+ const f=Date.now()-lastFusionAt<3000?fusionTelemetry:null;
+ const status=f?.vision_status||'disconnected';
+ const connected=status!=='disconnected';
+ const statuses={ready:'On-device model',model_missing:'Model needed',camera_error:'Camera unavailable',model_error:'Model error',disconnected:'Not connected'};
+ const names={front_facing:'Facing forward · arms relaxed',arms_crossed:'Arms crossed',turned_away:'Turned away',unknown:'View uncertain'};
+ $('#visionStatus').textContent=statuses[status]||'Unavailable';
+ $('#visionState').textContent=status==='ready'?(names[f.vision_state]||'View uncertain'):status==='model_missing'?'Camera connected · collect training examples':'Waiting for camera observations';
+ $('#visionDetail').textContent=status==='ready'?`${Number.isFinite(f.vision_confidence)?Math.round(f.vision_confidence*100)+'% confidence':'Confidence unavailable'} · ${Number.isFinite(f.inference_ms)?f.inference_ms+' ms on ESP32':'Timing unavailable'}`:'Speech feedback remains available independently.';
+ const vDot=$('#visDot'),vTxt=$('#visTxt'),vPill=$('#visionPill'),vPillTxt=$('#visionPillTxt');
+ if(vDot)vDot.className=status==='ready'?'ok':'off';
+ if(vTxt)vTxt.textContent=status==='ready'?'VISION LIVE':connected?'VISION READY':'VISION OFFLINE';
+ if(vPill)vPill.classList.toggle('off',status!=='ready');
+ if(vPillTxt)vPillTxt.textContent=status==='ready'?(Number.isFinite(f.inference_ms)?`VISION LIVE · ${f.inference_ms}ms`:'VISION LIVE'):'VISION OFFLINE';
+ const img=$('#visionVideo'),mask=$('#visionOfflineMask');
+ const hasVideo=Boolean(f?.has_video);
+ if(frameLoading&&Date.now()-frameLoadAt>2500){frameLoading=false}
+ if(img&&mask){
+  mask.hidden=hasVideo;
+  const seq=Number(f?.frame_seq)||0;
+  if(hasVideo&&seq&&seq!==renderedFrameSeq&&!frameLoading){
+   frameLoading=true;frameLoadAt=Date.now();
+   const loader=new Image();
+   loader.onload=()=>{img.src=loader.src;renderedFrameSeq=seq;frameLoading=false};
+   loader.onerror=()=>{frameLoading=false};
+   loader.src='/vision/frame.jpg?s='+seq;
+  }else if(!hasVideo&&renderedFrameSeq){
+   renderedFrameSeq=0;frameLoading=false;img.removeAttribute('src');
+  }
+ }
+ const pose=f?.pose||null;
+ const poseReady=Boolean(hasVideo&&pose&&pose.status==='ready');
+ const vCam=$('#vCamChip'),vPose=$('#vPoseChip'),tip=$('#poseTipBanner');
+ if(vCam){vCam.textContent=status==='ready'&&Number.isFinite(f.inference_ms)?`ESP32 #2 · ${f.inference_ms}ms CNN`:'ESP32-S3 #2 · CAM';vCam.classList.toggle('ok',status==='ready')}
+ if(vPose){vPose.textContent=poseReady&&Number.isFinite(pose.pose_ms)?`17-pt skeleton · ${pose.pose_ms}ms`:pose?.status==='unavailable'?'Skeleton unavailable':'Skeleton idle';vPose.classList.toggle('ok',poseReady&&pose.person_present)}
+ const pCard=$('#postureCard'),gCard=$('#gestureCard'),oCard=$('#orientationCard');
+ if(poseReady&&pose.person_present){
+  const pTone=pose.slouching?'elevated':(pose.uneven_shoulders||pose.arms_crossed)?'moderate':'low';
+  const gTone=pose.arms_crossed?'elevated':(pose.hands_static||!pose.hands_visible)?'moderate':'low';
+  const oTone=pose.turned_away?'elevated':'low';
+  if(pCard)pCard.dataset.tone=pTone;
+  if(gCard)gCard.dataset.tone=gTone;
+  if(oCard)oCard.dataset.tone=oTone;
+  $('#postureLabel').textContent=pose.posture_label;
+  $('#postureScoreBadge').textContent=pose.posture_score+'/100';
+  $('#postureNote').textContent=(Number.isFinite(pose.shoulder_tilt_deg)?`Shoulder tilt ${pose.shoulder_tilt_deg} deg`:'Aligned')+(pose.calibrated?' · calibrated':'');
+  $('#gestureLabel').textContent=pose.gesture_label;
+  $('#gestureScoreBadge').textContent=pose.hand_energy+'% motion';
+  $('#gestureNote').textContent=pose.arms_crossed?'Uncross arms for open presence':pose.hands_static?'Move hands naturally while speaking':pose.hands_in_zone?'Hands inside chest gesture box':'Bring hands into chest gesture zone';
+  $('#orientationLabel').textContent=pose.orientation_label;
+  $('#visionLatencyBadge').textContent=Number.isFinite(f.inference_ms)?f.inference_ms+' ms':'—';
+  $('#orientationNote').textContent=`ESP32 CNN: ${names[f.vision_state]||'Uncertain'}`;
+  setMetricBar('#vPostureBar','#vPostureOut',pose.posture_score,'/100',pTone==='elevated'?'issue':pTone==='moderate'?'warn':'good');
+  setMetricBar('#vMotionBar','#vMotionOut',pose.hand_energy,'%',pose.hands_static?'warn':'good');
+  setMetricBar('#vGestureBar','#vGestureOut',pose.gesture_score,'/100',gTone==='elevated'?'issue':gTone==='moderate'?'warn':'good');
+  if(tip){tip.textContent=pose.top_tip;tip.dataset.tone=pose.issues?.length?(pose.issues[0].severity==='issue'?'elevated':'moderate'):'low'}
+ }else{
+  if(pCard)pCard.dataset.tone='unavailable';if(gCard)gCard.dataset.tone='unavailable';if(oCard)oCard.dataset.tone=status==='ready'&&f.vision_state==='turned_away'?'elevated':'unavailable';
+  $('#postureLabel').textContent=hasVideo?'No speaker in view':'Waiting for video';
+  $('#postureScoreBadge').textContent='—';
+  $('#postureNote').textContent='Head-to-shoulder & tilt geometry';
+  $('#gestureLabel').textContent=hasVideo?'Waiting for speaker':'Waiting for video';
+  $('#gestureScoreBadge').textContent='—';
+  $('#gestureNote').textContent='Open gesture box & motion tracking';
+  $('#orientationLabel').textContent=status==='ready'?(names[f.vision_state]||'View uncertain'):'Waiting';
+  $('#visionLatencyBadge').textContent=Number.isFinite(f?.inference_ms)?f.inference_ms+' ms':'—';
+  $('#orientationNote').textContent='ESP32-S3 INT8 + head alignment';
+  setMetricBar('#vPostureBar','#vPostureOut',null,'','good');
+  setMetricBar('#vMotionBar','#vMotionOut',null,'','good');
+  setMetricBar('#vGestureBar','#vGestureOut',null,'','good');
+  if(tip){tip.textContent=pose?.top_tip||'Waiting for live video from Vision ESP32-S3...';tip.dataset.tone='unavailable'}
+ }
+ drawPoseSkeleton(poseReady?pose:null);
+ const enabled=f&&f.audio_ready&&!f.observation_mode&&state.live.running;
+ const poseIssue=poseReady&&pose.person_present&&Array.isArray(pose.issues)&&pose.issues.length?pose.issues[0]:null;
+ $('#fusionMode').textContent=!state.live.running?'Session paused':f?.observation_mode?'Observation mode':'Live guidance';
+ $('#fusionCue').textContent=enabled?(f.cue?f.message:(poseIssue?poseIssue.text:'No combined cue')):'No combined cue';
+ // Reuse the existing primary cue card so visual and audio cues do not compete.
+ if(enabled&&f.cue){$('#feedbackLabel').textContent=f.cue==='face_audience'?'Face your audience':'Relax your arms';$('#feedbackCard').dataset.tone='moderate'}
+ else if(enabled&&poseIssue){$('#feedbackLabel').textContent=poseIssue.code==='slouching'?'Lift posture':poseIssue.code==='arms_crossed'?'Uncross arms':poseIssue.code==='hands_static'?'Move hands':'Adjust posture';$('#feedbackCard').dataset.tone=poseIssue.severity==='issue'?'elevated':'moderate'}
+ else{
+  const band=state.connected?displayState.trend.value:'Unavailable';
+  $('#feedbackLabel').textContent=band==='Elevated'?'Gentle cue':band==='Moderate'?'Subtle cue':'No cue';
+  $('#feedbackCard').dataset.tone={Low:'low',Moderate:'moderate',Elevated:'elevated'}[band]||'unavailable';
+ }
+ const entries=Array.isArray(f?.events)?f.events:[];
+ const key=JSON.stringify(entries);
+ if(key!==lastFusionHistory){
+  lastFusionHistory=key;const list=$('#fusionHistory');list.replaceChildren();
+  if(!entries.length){const li=document.createElement('li');li.className='note';li.textContent='No cues yet.';list.append(li)}
+  for(const item of [...entries].reverse()){const li=document.createElement('li');li.textContent=item.cue==='face_audience'?'Speaking while turned away: face the audience.':'Open-posture exercise: relax your arms.';list.append(li)}
+ }
+}
+function renderTelemetry(){
+ const d=state.connected&&calibrationState!=='progress'?deviceTelemetry:null;
+ const score=(value,max)=>Number.isFinite(value)?Math.round(Math.max(0,Math.min(max,value))):null;
+ const fluency=score(d?.fluency,100);
+ $('#device-fluency').textContent=fluency===null?'—':String(fluency);
+ const now=Date.now();if(!d)clearSpeechStatus();
+ const validRisk=Number.isFinite(d?.risk)&&d.risk>=0&&d.risk<=1;
+ const speaking=d&&(d.label==='speech'||d.label==='uh'||d.label==='um');
+ let nextTrend=null;
+ if(validRisk&&speaking){
+   const r=d.risk,current=displayState.trend.value;
+   nextTrend=current==='Elevated'&&r>=.62?'Elevated':current==='Moderate'&&r>=.32&&r<.7?'Moderate':r>=.7?'Elevated':r>=.4?'Moderate':'Low';
+ }
+ const band=settledStatus(displayState.trend,nextTrend,now);
+ const tone={Low:'low',Moderate:'moderate',Elevated:'elevated'}[band]||'unavailable';
+ $('#trendCard').dataset.tone=tone;$('#trendLabel').textContent=band;
+ const feedback=band==='Elevated'?'Gentle cue':band==='Moderate'?'Subtle cue':'No cue';
+ $('#feedbackLabel').textContent=feedback;$('#feedbackCard').dataset.tone=feedback==='Gentle cue'?'elevated':feedback==='Subtle cue'?'moderate':band==='Low'?'low':'unavailable';
+ const measuredPace=Number.isFinite(d?.pace)&&d.pace>0&&speaking;
+ const nextPace=measuredPace?(d.pace_tip==='TOO FAST'?'Fast':d.pace_tip==='TOO SLOW'?'Slow':d.pace_tip==='OK'?'No pace cue':null):null;
+ const pace=settledStatus(displayState.pace,nextPace,now);
+ $('#paceLabel').textContent=pace;
+ $('#paceNote').textContent=pace==='Unavailable'?'Waiting for measured pace':pace==='No pace cue'?'No pace alert from ESP32':'Measured by ESP32';
+ ['silence','speech','uh','um'].forEach((name,index)=>{
+   const value=score(Number.isFinite(d?.probs?.[index])?d.probs[index]*100:null,100);
+   const bar=$('#confidence-'+name+'-bar');
+   $('#confidence-'+name).textContent=value===null?'—':value+'%';
+   bar.firstElementChild.style.width=(value===null?0:value)+'%';
+   if(value===null)bar.removeAttribute('aria-valuenow');else bar.setAttribute('aria-valuenow',String(value));
+ });
+ renderFusion();
+}
+function renderPractice(){$('#pg').innerHTML=EX.map((e,i)=>`<div class="card ex t${i%6} ${i?'':'rec'}"><span class="ib"><svg class="i" viewBox="0 0 24 24">${e[4]}</svg></span><h2>${e[0]}</h2><div class="meta"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${e[1]}${i?'':' · Recommended'}</div><p>${e[2]}</p><footer><button class="gbtn" data-ex="${i}">Use prompt</button></footer></div>`).join('')}
+function addInf(e,c){inf.unshift({t:fmt(state.live.elapsed),e,c:c||'—'});inf=inf.slice(0,8)}
+function toggle(){const L=state.live;if(L.running){L.running=false;clearInterval(tH);addInf('Session paused')}else{
+if(!state.connected){renderLive();toast('Connect the ESP32 over USB before starting a session.');return}
+L.running=true;L.startedAt=Date.now()-L.elapsed*1000;clearInterval(tH);tH=setInterval(()=>{L.elapsed=Math.floor((Date.now()-L.startedAt)/1000);if(L.target&&L.elapsed>=L.target){endSession(true);return}renderLive()},500);addInf('Session started')}renderLive();save()}
+function endSession(auto){const L=state.live;if(!L.elapsed)return;disarm();L.running=false;clearInterval(tH);if(L.elapsed<5){resetLive();renderLive();save();toast('Too short to save. Speak for at least 5 seconds.');return}const fpm=L.total/(L.elapsed/60);state.sessions++;
+resetLive();renderLive();save();toast(`${auto?'Time is up. ':''}Session saved in this browser · ${fpm.toFixed(1)} fillers / min`)}
+function resetLive(p=DP,t=0){clearInterval(tH);state.live={...structuredClone(DEF.live),prompt:p,target:t};inf=[]}
+function disarm(){clearTimeout(endArm);endArm=null;const b=$('#end');b.textContent='End session';b.classList.remove('arm')}
+function onFiller(ev){const L=state.live,w=String(ev.word||'um').trim().toLowerCase()||'um';if(!(w in L.counts))L.counts[w]=0;if(L.running){L.total++;L.counts[w]++;addInf(w+' detected',Number(ev.confidence).toFixed(2))}$('#sr').textContent=`Filler detected: ${w}.`;if(state.route==='live')renderLive();save()}
+function onPop(){if(state.live.running){state.live.haptics++;addInf('visual pop')}$('#sr').textContent='Five fillers detected. Visual pop.';renderLive();save()}
+function utter(w){if(!state.live.running){toast('Start a session first.');return}E.utter(w)}
+function connect(){if(state.simulation){toast('Turn off Simulation to connect a device.');return}
+if(ws&&ws.readyState<=1){toast('Already connecting or connected.');return}
+try{devErr='';const s=new WebSocket(state.endpoint);ws=s;clearTimeout(wsT);wsT=setTimeout(()=>{if(s.readyState===0){devErr='Timed out reaching '+state.endpoint+'. Check Wi-Fi and the address.';s.close();renderLive();toast('Device did not respond.')}},6000);
+s.onopen=()=>{clearTimeout(wsT);devErr='';state.connected=true;renderShell();renderLive();toast('Device connected')};
+s.onclose=()=>{clearTimeout(wsT);if(ws===s)ws=null;const was=state.connected;state.connected=false;if(was&&state.live.running){toggle();toast('Device disconnected. Session paused.')}renderShell();renderLive()};
+s.onerror=()=>{devErr='Could not reach '+state.endpoint+'.';renderLive();toast('Could not reach the device.')};
+s.onmessage=e=>devMsg(e.data)}catch{devErr='That address is not valid. Use ws://host:port.';renderLive();toast('Invalid address.')}}
+function devMsg(d){let m=null;try{m=JSON.parse(d)}catch{}if(!m||typeof m!=='object'){addInf('Device event',String(d).slice(0,18));renderLive();return}
+if(!state.live.running)return;const k=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;
+if(m.type==='haptic')F.haptic();else if(m.type==='filler')F.filler({word:['um','uh','er','like'].includes(m.word)?m.word:'um',confidence:k(m.confidence,0,1,.9),latencyMs:k(m.latencyMs,0,5000,0),durMs:k(m.durMs,100,2000,450),src:'ESP32'});else{addInf('Device event',String(m.type||'unknown').slice(0,18));renderLive()}}
+$$('.ni').forEach(n=>n.onclick=()=>setRoute(n.dataset.route));
+$('#prof').onclick=()=>setRoute('voice');
+$('#go').onclick=toggle;$('#end').onclick=e=>{const b=e.currentTarget;if(endArm){endSession();return}if(state.live.running)toggle();b.textContent='Tap again to end';b.classList.add('arm');endArm=setTimeout(disarm,3500)};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')disarm();if(e.key!==' '||state.route!=='live'||e.repeat||!state.connected)return;if(e.target.closest('input,select,textarea,button,summary,a'))return;e.preventDefault();toggle()});
+$('#infBtn').onclick=e=>{const p=$('#infP');p.hidden=!p.hidden;e.currentTarget.setAttribute('aria-expanded',String(!p.hidden))};
+$$('[data-f]').forEach(b=>b.onclick=()=>utter(b.dataset.f));
+$('#bHap').onclick=()=>{if(!state.haptic){toast('Haptic feedback is off.');return}if(!state.live.running){toast('Start a session first.');return}F.haptic()};
+$('#swSim').onchange=e=>{state.simulation=e.target.checked;if(state.simulation)state.connected=false;renderShell();E.sync(state);save()};
+$('#swHap').onchange=e=>{state.haptic=e.target.checked;E.sync(state);save()};
+$('#rInt').oninput=e=>{state.intensity=+e.target.value;$('#intV').textContent=state.intensity+'%';E.sync(state);save()};
+$('#rThr').oninput=e=>{state.threshold=+e.target.value;$('#thrV').textContent=state.threshold+' fillers';E.sync(state);save()};
+$('#ep').onchange=e=>{state.endpoint=e.target.value.trim()||DEF.endpoint;save()};$('#bCon').onclick=connect;$('#bDis').onclick=()=>{const was=state.connected;if(was&&state.live.running)toggle();state.connected=false;ws&&ws.close();devErr='';renderShell();renderLive();toast(was?'Device disconnected':'No device connected')};
+$('#page-voice').addEventListener('click',e=>{const c=e.target.closest('[data-p]');if(c){state.active=c.dataset.p;renderShell();renderVoice();save()}if(e.target.id==='addP'){const id='p'+Date.now();state.profiles.push({id,name:'New profile',lang:'English',goal:DEF.profiles[0].goal,com:DEF.profiles[0].com});state.active=id;renderShell();renderVoice();save()}});
+[['#pName','name'],['#pLang','lang'],['#pGoal','goal'],['#pCom','com']].forEach(([s,k])=>$(s).onchange=e=>{const p=prof();p[k]=e.target.value.trim()||p[k];renderShell();renderVoice();save()});
+$('#cal').onclick=async()=>{if(!state.connected||calibrationState==='requested'||calibrationState==='progress')return;clearTimeout(calTimer);calibrationState='requested';calibrationMessage='Sending request to the ESP32…';renderVoice();try{const r=await fetch('/cmd?c=c',{method:'POST'});if(!r.ok)throw Error();if(calibrationState==='requested'){calibrationMessage='Request sent. Follow the ESP32 prompts; progress will appear here.';renderVoice();calTimer=setTimeout(()=>{if(calibrationState==='requested'){calibrationState='error';calibrationMessage='No adaptation progress received. Check the ESP32 and try again.';renderVoice()}},12000)}}catch{calibrationState='error';calibrationMessage='Could not send the request. Check the USB connection and try again.';renderVoice()}};
+$('#pg').onclick=e=>{const b=e.target.closest('[data-ex]');if(!b)return;const x=EX[+b.dataset.ex];if(!x)return;if(state.live.running||state.live.elapsed){toast('End your current session before choosing another prompt.');return}resetLive(x[3],parseInt(x[1])*(/min/.test(x[1])?60:1));setRoute('live');toast(x[0]+' prompt ready. Press Start session when connected.')};
+/* ---------- engine ---------- */
+const A=$('#cw'),C=$('#cc'),a=A.getContext('2d'),c=C.getContext('2d'),stage=$('#stage');
+const PX=2,SR=60,SPEED=PX*SR,N=4096,up=new Float32Array(N),dn=new Float32Array(N),fl=new Float32Array(N);
+let n=0,W=0,H=0,DPR,cy,AMP,U1,rMax,acc=0;
+const S={run:false,demo:true,gain:1,hapticOn:true,preview:false,mic:false,thr:5,esp:false};
+const col={x:0,y:0,count:0,r:14,st:0,state:0,pulse:0,fired:0};let bubbles=[],parts=[],rips=[];
+function resize(){W=stage.clientWidth;H=stage.clientHeight;if(!W||!H)return;DPR=Math.min(devicePixelRatio||1,1.5);for(const k of[A,C]){k.width=Math.round(W*DPR);k.height=Math.round(H*DPR)}a.setTransform(DPR,0,0,DPR,0,0);c.setTransform(DPR,0,0,DPR,0,0);cy=H*.66;AMP=H*.25;U1=Math.max(.6,Math.min(1.1,H/700));rMax=Math.max(40,Math.min(80,Math.min(W*.15,H*.13)));col.x=W/2;col.y=H*.2}
+new ResizeObserver(resize).observe(stage);
+let env=0,tgt=0,phase='pause',pt=.5,syl=0,fil=null,q=[],demoT=2,micAn,micBuf,micStream,micLevel=()=>0,deviceLevel=0;
+function speech(dt){if(!S.demo&&!S.mic){tgt=S.esp?deviceLevel:0;env+=(tgt-env)*Math.min(1,dt*10);return}
+if(S.mic)tgt=micLevel();
+else if(fil){fil.t+=dt;tgt=.5+.1*Math.sin(n*.55)+.05*Math.sin(n*1.7);if(fil.t>=fil.dur){const f=fil;fil=null;tgt=.05;F.filler({word:f.word,confidence:rand(.84,.98),latencyMs:rand(17,41),durMs:f.dur*1000,src:'Simulated'})}}
+else if(q.length)fil={word:q.shift(),t:0,dur:rand(.42,.6)};
+else{pt-=dt;if(pt<=0){if(phase==='speak'){syl--;if(syl<=0){phase='pause';pt=rand(.5,1.2);tgt=.03}else if(Math.random()<.2){tgt=.04;pt=.07}else{tgt=rand(.3,.95);pt=rand(.1,.26)}}else{phase='speak';syl=6+(Math.random()*10|0);tgt=rand(.3,.9);pt=.12}}}
+env+=(tgt-env)*Math.min(1,dt*(tgt>env?24:10))}
+function push(){speech(1/SR);const id=n%N,e=Math.max(env*S.gain,.012);up[id]=e*rand(.9,1.05);dn[id]=e;fl[id]=0;n++}
+const E={utter(w){if(!S.run)return;if(S.mic)F.filler({word:w,confidence:rand(.84,.98),latencyMs:20,durMs:450,src:'Simulated'});else q.push(w)},resize,clear:clearBuf,
+sync(st){S.run=st.live.running||(!st.simulation&&st.connected);S.thr=st.simulation?st.threshold:5;S.gain=Math.max(.3,st.intensity/66);S.hapticOn=st.haptic;S.demo=st.simulation;S.esp=st.connected&&!st.simulation;
+if(S.run&&S.preview){clearBuf();S.preview=false}if(!S.run&&!st.live.elapsed&&S.preview){clearBuf();S.preview=false}}};
+function clearBuf(){n=0;up.fill(0);dn.fill(0);fl.fill(0);bubbles=[];parts=[];rips=[];q=[];fil=null;env=0;acc=0;Object.assign(col,{count:0,r:14,st:0,state:0,fired:0})}
+function layout(){const pad=Math.max(14,W*.04),w=Math.min(96,(W-pad*2)/(9+8*.19)),gap=w*.19;return{w,gap,x0:(W-w*9-gap*8)/2}}
+const F={filler(ev){if(!S.run)return;if(reducedMotion.matches){onFiller({word:ev.word,confidence:ev.confidence});return}const k=Math.max(2,Math.round(ev.durMs/1000*SR)),ids=[];for(let i=0;i<k;i++){const j=n-k+i;if(j<0)continue;fl[j%N]=1;ids.push(j%N)}
+setTimeout(()=>{for(const id of ids){up[id]*=.45}},380);const L=layout(),x=L.x0+8*(L.w+L.gap)+L.w/2,y=cy-hs[8]*AMP;
+bubbles.push({x,y,vx:-SPEED*.9,vy:-30,r:17*U1,n:1,age:0,ph:rand(0,6),w:[ev.word],tr:[]});onFiller({word:ev.word,confidence:ev.confidence})},haptic(){pop()}};
+function pop(){const o=col;if(reducedMotion.matches){o.count=0;o.state=0;o.st=0;o.fired=0;onPop();return}for(let i=0;i<150;i++){const g=rand(0,6.283),sp=rand(80,520);parts.push({x:o.x+Math.cos(g)*o.r*rand(0,.8),y:o.y+Math.sin(g)*o.r*rand(0,.8),vx:Math.cos(g)*sp,vy:Math.sin(g)*sp-40,l:1,h:rand(245,335),s:rand(1.5,4.5)})}
+rips.push({x:o.x,y:o.y,t:0});for(const b of bubbles){const dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1;b.vx+=dx/d*240;b.vy+=dy/d*240}
+o.count=0;o.state=0;o.st=0;o.fired=0;o.r*=.35;onPop();try{S.hapticOn&&navigator.vibrate&&navigator.vibrate(70)}catch{}}
+function step(dt){if(S.run){acc+=dt*SR;let g=0;while(acc>=1&&g++<6){acc--;push()}
+if(S.demo&&!S.mic){demoT-=dt;if(demoT<=0&&!fil&&!q.length){E.utter(['um','uh','er','um','like'][Math.random()*5|0]);demoT=rand(1.4,3.2)}}}
+const t=performance.now()/1000;
+for(let i=bubbles.length-1;i>=0;i--){const p=bubbles[i];p.age+=dt;const dx=col.x-p.x,dy=col.y-p.y,d=Math.hypot(dx,dy)||1,f=p.age>.6?230:0;
+p.vx+=dx/d*f*dt+Math.sin(t*1.7+p.ph)*20*dt;p.vy+=(dy/d*f-40)*dt;const k=Math.exp(-1.6*dt);p.vx*=k;p.vy*=k;p.x=Math.max(p.r,Math.min(W-p.r,p.x+p.vx*dt));p.y+=p.vy*dt;p.tr.push([p.x,p.y]);if(p.tr.length>16)p.tr.shift();
+if(p.age>.8&&d<col.r*.78){col.count+=p.n;col.pulse=1;bubbles.splice(i,1);continue}
+for(let j=i-1;j>=0;j--){const o=bubbles[j];if(o.age<.6||p.age<.6)continue;const ex=o.x-p.x,ey=o.y-p.y,e=Math.hypot(ex,ey)||1;
+if(e<(p.r+o.r)*.55){o.x=(o.x*o.n+p.x*p.n)/(o.n+p.n);o.y=(o.y*o.n+p.y*p.n)/(o.n+p.n);o.n+=p.n;o.w=o.w.concat(p.w);o.r=17*U1*Math.sqrt(o.n)*.95;bubbles.splice(i,1);break}
+if(e<260){const m=150*(1-e/260);p.vx+=ex/e*m*dt;p.vy+=ey/e*m*dt;o.vx-=ex/e*m*dt;o.vy-=ey/e*m*dt}}}
+const rt=rMax*.9+rMax*.18*Math.min(1.15,Math.sqrt(col.count/S.thr));col.r+=(rt-col.r)*Math.min(1,dt*4);col.pulse=Math.max(0,col.pulse-dt*2.2);
+if(col.state===0&&col.count>=S.thr){col.state=1;col.st=0;col.fired=0}
+if(col.state===1){col.st=Math.min(1,col.st+dt/.85);if(col.st>=1&&!col.fired){col.fired=1;F.haptic()}}
+for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.985;p.vy=p.vy*.985+60*dt;p.l-=dt/1.5}parts=parts.filter(p=>p.l>0);for(const r of rips)r.t+=dt;rips=rips.filter(r=>r.t<1.7)}
+const css=getComputedStyle(document.documentElement),tok=k=>{const h=parseInt(css.getPropertyValue('--'+k).trim().slice(1),16);return[h>>16,h>>8&255,h&255]};
+const L1=tok('l1'),L2=tok('l2'),P2=tok('p2'),P3=tok('p3'),P1=tok('p1'),BG4=tok('bg4'),WH=[255,255,255];
+const cl=(k,al)=>`rgba(${k[0]},${k[1]},${k[2]},${Math.max(0,Math.min(1,al))})`;
+const BODY=[P3,L1,P2,[235,158,255],P3,L1,[150,160,255],P3,P2],BASE=[.96,.97,.5,.86,.92,.67,.67,.78,.84],hs=BASE.slice(),hot=new Array(9).fill(0);
+const pill=(g,x,y,w,h)=>{g.beginPath();g.roundRect(x,y,w,h,Math.min(w,h)/2)};
+function cap(x,y,w,h,body,lit){const x0=x-w/2,y0=y-h/2;a.save();
+let g=a.createLinearGradient(0,y0,0,y0+h);g.addColorStop(0,cl(WH,.88));g.addColorStop(.16,cl(body,.72));g.addColorStop(.5,cl(BG4,.58));g.addColorStop(.82,cl(body,.72));g.addColorStop(1,cl(L2,.88));
+a.fillStyle=g;pill(a,x0,y0,w,h);a.fill();
+a.strokeStyle=cl(lit>.05?WH:L1,.85);a.lineWidth=lit>.05?1.5:1;pill(a,x0,y0,w,h);a.stroke();
+a.fillStyle=cl(WH,.22);pill(a,x0+w*.19,y0+w*.24,w*.15,h*.52);a.fill();
+if(lit>.05){a.fillStyle=cl(L2,lit*.35);pill(a,x0,y0,w,h);a.fill()}a.restore()}
+function drawWave(t){a.clearRect(0,0,W,H);a.strokeStyle=cl(L1,.08);a.lineWidth=1;a.beginPath();a.moveTo(8,cy);a.lineTo(W-8,cy);a.stroke();
+const{w,gap,x0}=layout();for(let i=0;i<9;i++){const back=(8-i)*9;let sum=0,fm=0;for(let k=0;k<9;k++){const id=((n-1-back-k)%N+N)%N;sum+=up[id];fm=Math.max(fm,fl[id])}
+const live=S.run||S.mic,target=live?Math.max(.22,Math.min(1,BASE[i]*.45+sum/9*.85)):BASE[i]+.025*Math.sin(t*1.6+i*1.3);hs[i]+=(target-hs[i])*.14;hot[i]+=((live?fm:0)-hot[i])*.2;
+cap(x0+i*(w+gap)+w/2,cy,w,Math.max(w*1.2,hs[i]*AMP*2),BODY[i],hot[i])}}
+function glass(x,y,r,sx,sy,label){c.save();c.translate(x,y);c.scale(sx,sy);
+let g=c.createRadialGradient(0,-r*.1,r*.1,0,0,r);g.addColorStop(0,cl(BG4,.52));g.addColorStop(.6,cl(P1,.46));g.addColorStop(.86,cl(P3,.78));g.addColorStop(1,cl(L1,.92));c.fillStyle=g;c.beginPath();c.arc(0,0,r,0,7);c.fill();c.strokeStyle=cl(L2,.85);c.lineWidth=1.2;c.stroke();
+c.fillStyle=cl(WH,.85);c.beginPath();c.ellipse(-r*.28,-r*.52,r*.26,r*.075,-.62,0,7);c.fill();
+if(label){c.fillStyle=cl(WH,.97);c.textAlign='center';c.textBaseline='middle';c.font=`600 ${Math.max(10,r*(label.length>3?.32:label.length>2?.38:.5))}px "Plus Jakarta Sans",sans-serif`;c.fillText(label,0,0)}c.restore()}
+function draw(t){drawWave(t);c.clearRect(0,0,W,H);c.globalCompositeOperation='lighter';
+for(const p of bubbles){c.lineWidth=2;for(let i=1;i<p.tr.length;i++){c.strokeStyle=cl(P3,i/p.tr.length*.35);c.beginPath();c.moveTo(...p.tr[i-1]);c.lineTo(...p.tr[i]);c.stroke()}}c.globalCompositeOperation='source-over';
+for(const p of bubbles){const g=Math.min(1,p.age/.6),r=p.r*(1-Math.pow(1-g,3))*(1+.04*Math.sin(t*2.6+p.ph));glass(p.x,p.y,r,1,1,p.w.length>1?`${p.w[0]}+${p.w.length-1}`:p.w[0])}
+const e=col.st*col.st*(3-2*col.st),sy=1+.22*e+.025*Math.sin(t*34)*col.st,sx=1-.1*e,wob=1+.015*Math.sin(t*2.2)+col.pulse*.07;
+if(col.r>2){glass(col.x,col.y,col.r*wob,sx,sy,'');c.fillStyle=cl(WH,.97);c.textAlign='center';c.textBaseline='middle';c.font=`500 ${col.r*.5}px "Plus Jakarta Sans",sans-serif`;c.fillText(String(col.count),col.x,col.y)}
+c.fillStyle=cl(L1,.9);c.textAlign='center';c.font='500 11px "JetBrains Mono",monospace';c.letterSpacing='0px';c.fillText('Detected',col.x,col.y+rMax*1.1+16);c.letterSpacing='0px';
+c.globalCompositeOperation='lighter';for(const r of rips){c.lineWidth=3;c.strokeStyle=cl(P3,(1-r.t/1.7)*.5);c.beginPath();c.arc(r.x,r.y,r.t*620,0,7);c.stroke()}
+for(const p of parts){c.fillStyle=cl(p.h>290?L2:P3,p.l);c.beginPath();c.arc(p.x,p.y,p.s*p.l+.5,0,7);c.fill()}c.globalCompositeOperation='source-over'}
+let last=performance.now(),drawPending=true;
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(W&&state.route==='live'&&!stage.classList.contains('is-offline')&&!document.hidden){if(!reducedMotion.matches){step(dt);draw(now/1000)}else if(drawPending){step(0);draw(0);drawPending=false}}if(reducedMotion.matches)setTimeout(()=>requestAnimationFrame(frame),250);else requestAnimationFrame(frame)}
+$('#swMic').onchange=async e=>{if(!e.target.checked){S.mic=false;micStream&&micStream.getTracks().forEach(t=>t.stop());return}
+try{micStream=await navigator.mediaDevices.getUserMedia({audio:true});const ac=new AudioContext();micAn=ac.createAnalyser();micAn.fftSize=1024;ac.createMediaStreamSource(micStream).connect(micAn);micBuf=new Uint8Array(micAn.fftSize);
+micLevel=()=>{micAn.getByteTimeDomainData(micBuf);let s=0;for(const v of micBuf){const x=(v-128)/128;s+=x*x}return Math.min(1,Math.sqrt(s/micBuf.length)*5)};S.mic=true;toast('The microphone moves the waveform only. It never detects fillers.')}
+catch{e.target.checked=false;toast('Microphone is not available here. Simulated speech still works.')}};
+renderPractice();renderShell();renderTelemetry();resize();setRoute(state.route);requestAnimationFrame(frame);
+</script>
+<script>
+const liveEvents = new EventSource("/events");
+const slCandidates = [];
+const slLogs = [];
+let cwWords = [];
+function slAddLog(msg){
+  const ts = new Date().toLocaleTimeString();
+  slLogs.unshift(`[${ts}] ${msg}`);
+  if(slLogs.length > 25) slLogs.pop();
+  const box = $('#slLogBox');
+  if(box) box.innerHTML = slLogs.map(l => `<div>${esc(l)}</div>`).join('');
+}
+function cwRenderList(){
+  const cEl = $('#cwCount'); if(cEl) cEl.textContent = `${cwWords.length} / 3`;
+  const list = $('#cwList'); if(!list) return;
+  if(!cwWords.length){
+    list.innerHTML = '<p class="note" style="margin-top:10px">No custom filler words enrolled for this profile yet.</p>';
+    return;
+  }
+  list.innerHTML = cwWords.map(w => `
+    <div class="cw-item">
+      <div><div class="cw-word">${esc(w.word)}</div><div class="cw-meta">${w.enabled?'Tracking live':'Paused'} · hits:${w.hits||0} · thr:${Number(w.thr||0).toFixed(2)}</div></div>
+      <div class="btns">
+        <button type="button" class="sl-btn sm${w.enabled?' on':''}" data-cw-toggle="${w.slot}" data-cw-en="${w.enabled?0:1}">${w.enabled?'On':'Off'}</button>
+        <button type="button" class="sl-btn sm" data-cw-missed="${w.slot}" title="Loosen threshold if this word was missed">Missed</button>
+        <button type="button" class="sl-btn sm" data-cw-fp="${w.slot}" title="Tighten threshold if this word triggered falsely">False alarm</button>
+        <button type="button" class="sl-btn sm danger" data-cw-del="${w.slot}">Remove</button>
+      </div>
+    </div>`).join('');
+}
+function cwPost(body){
+  return fetch('/custom-word', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+}
+function slRenderCandidates(){
+  const tb = $('#slCandBody');
+  if(!tb) return;
+  if(!slCandidates.length){
+    tb.innerHTML = '<tr><td colspan="4" class="lb">Speak into the ESP32 mic to record candidate windows.</td></tr>';
+    return;
+  }
+  tb.innerHTML = slCandidates.slice(0, 6).map(c =>
+    `<tr><td class="mono">#${c.id}</td><td class="mono">${(c.t_ms/1000).toFixed(1)}s</td><td>${esc(c.label)}${c.filler?' (filler)':''}</td><td>${
+      c.corrected ? `<span class="mono">Learned: ${esc(c.corrected)}</span>` :
+      (c.customSlot >= 0 ? `<button type="button" class="sl-btn sm" data-cw-fp="${c.customSlot}" data-cw-cand="${c.id}">Not "${esc(c.label)}"</button>` :
+      `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="0">Sil</button> ` +
+      `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="1">Speech</button> ` +
+      `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="2">UH</button> ` +
+      `<button type="button" class="sl-btn sm" data-corr-id="${c.id}" data-corr-cls="3">UM</button>`)
+    }</td></tr>`
+  ).join('');
+}
+function slSendCmd(ch){
+  fetch('/cmd?c=' + encodeURIComponent(ch), {method:'POST'}).catch(()=>{});
+}
+const cwBtn = $('#cwEnrollBtn');
+if(cwBtn) cwBtn.onclick = async () => {
+  const inp = $('#cwInput');
+  const word = (inp ? inp.value : '').trim();
+  if(word.length < 2){ toast('Type a word (at least 2 letters).'); return; }
+  if(!state.connected){ toast('Connect the ESP32 over USB first.'); return; }
+  cwEnrolling = true;
+  cwMessage = `Starting enrollment for "${word}"...`;
+  const cancelBtn = $('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden = false;
+  const st = $('#cwStep'); if(st) st.textContent = cwMessage;
+  renderVoice();
+  try{
+    const r = await cwPost({action:'enroll', word});
+    if(!r.ok) throw Error();
+    if(inp) inp.value = '';
+    slAddLog(`Started custom filler enrollment for "${word}".`);
+  }catch{
+    cwEnrolling = false;
+    if(cancelBtn) cancelBtn.hidden = true;
+    if(st) st.textContent = 'Could not start enrollment. Check USB connection.';
+    renderVoice();
+  }
+};
+const cwCancel = $('#cwCancelBtn');
+if(cwCancel) cwCancel.onclick = () => {
+  cwEnrolling = false;
+  cwCancel.hidden = true;
+  const st = $('#cwStep'); if(st) st.textContent = 'Enrollment cancelled.';
+  cwPost({action:'cancel'}).catch(()=>{});
+  renderVoice();
+};
+const calCancel = $('#calCancelBtn');
+if(calCancel) calCancel.onclick = () => {
+  calibrationState = 'idle';
+  calibrationMessage = 'Calibration cancelled; previous profile preserved.';
+  slSendCmd('k');
+  renderVoice();
+};
+const paceCal = $('#paceCalBtn');
+if(paceCal) paceCal.onclick = () => {
+  if(!state.connected) return;
+  slSendCmd('p');
+  slAddLog('Started 60-second speaking pace baseline calibration.');
+  toast('Talk normally for 60s to learn your pace baseline.');
+};
+document.addEventListener('click', ev => {
+  const t = ev.target;
+  if(!(t instanceof HTMLElement)) return;
+  if(t.dataset.slProfile){
+    slCandidates.length = 0;
+    slRenderCandidates();
+    slSendCmd(t.dataset.slProfile);
+    slAddLog('Switched active ESP32 profile to user' + t.dataset.slProfile);
+    toast('Switching to user' + t.dataset.slProfile);
+  }else if(t.dataset.slCmd){
+    const c = t.dataset.slCmd;
+    if(c === 'r'){ slCandidates.length = 0; slRenderCandidates(); cwWords = []; cwRenderList(); slAddLog('Reset active profile weights and custom words.'); toast('Profile reset'); }
+    else if(c === 'k'){ calibrationState = 'idle'; calibrationMessage = 'Calibration cancelled; previous profile preserved.'; renderVoice(); }
+    else if(c === 'f'){ slAddLog('Saved dirty weights to ESP32 NVS flash.'); toast('Saved weights to NVS'); }
+    else if(c === 'o'){ slAddLog('Toggled silent observation / live cues.'); }
+    slSendCmd(c);
+  }else if(t.dataset.cwToggle !== undefined){
+    const slot = Number(t.dataset.cwToggle), en = Number(t.dataset.cwEn) === 1;
+    cwPost({action:'toggle', slot, enabled:en}).catch(()=>{});
+    slAddLog(`Custom word slot ${slot} -> ${en?'enabled':'paused'}`);
+  }else if(t.dataset.cwDel !== undefined){
+    const slot = Number(t.dataset.cwDel);
+    cwPost({action:'delete', slot}).catch(()=>{});
+    slAddLog(`Removed custom word in slot ${slot}.`);
+    toast('Custom word removed');
+  }else if(t.dataset.cwMissed !== undefined){
+    const slot = Number(t.dataset.cwMissed);
+    cwPost({action:'missed', slot}).catch(()=>{});
+    slAddLog(`Loosened custom word slot ${slot} threshold (+5% more sensitive).`);
+    toast('Made custom word more sensitive');
+  }else if(t.dataset.cwFp !== undefined){
+    const slot = Number(t.dataset.cwFp);
+    cwPost({action:'fp', slot}).catch(()=>{});
+    if(t.dataset.cwCand){
+      const cid = Number(t.dataset.cwCand);
+      const item = slCandidates.find(x => x.id === cid);
+      if(item){ item.corrected = 'threshold tightened'; slRenderCandidates(); }
+    }
+    slAddLog(`Tightened custom word slot ${slot} after false alarm.`);
+    toast('Threshold tightened on ESP32');
+  }else if(t.dataset.corrId && t.dataset.corrCls !== undefined){
+    const id = Number(t.dataset.corrId), cls = Number(t.dataset.corrCls);
+    const names = ['silence','speech','uh','um'];
+    fetch('/correct', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({event_id:id, correct_class:cls})})
+      .then(r => { if(r.ok){ const item = slCandidates.find(x => x.id === id); if(item) item.corrected = names[cls]; slRenderCandidates(); slAddLog(`Submitted correction #${id} -> ${names[cls]}`); toast(`Corrected #${id} -> ${names[cls]}`); } })
+      .catch(()=>{});
+  }
+});
+function deviceDisconnected(){
+  if (!state.connected) return;
+  state.connected = false;
+  clearTimeout(calTimer);
+  cwEnrolling = false;
+  const cwC = $('#cwCancelBtn'); if(cwC) cwC.hidden = true;
+  if(calibrationState==='requested'||calibrationState==='progress'){calibrationState='error';calibrationMessage='Device disconnected during adaptation. Reconnect and try again.'}
+  devicePace = null; deviceBasePace = null; deviceHasBase = false; devicePaceCal = false; devicePacePct = 0; deviceLevel = 0; deviceCounts = {uh:0,um:0}; deviceAdapted = false; deviceTelemetry = null;clearSpeechStatus();
+  if (state.live.running) { state.live.running = false; clearInterval(tH); addInf('ESP32 disconnected'); }
+  E.clear(); lastShellKey=''; renderShell(); if(state.route==='live')renderLive(); renderTelemetry(); if (state.route === 'voice') renderVoice();
+}
+setInterval(() => { const disconnectMs = cwEnrolling ? 60000 : (calibrationState==='progress'?60000:4000); if (state.connected && Date.now() - lastDeviceReading > disconnectMs) deviceDisconnected(); if(Date.now()-lastFusionAt>=3000)renderFusion(); }, 1000);
+liveEvents.onmessage = event => {
+  let d;
+  try { d = JSON.parse(event.data); } catch { return; }
+  if(d.type==='fusion'){
+    fusionTelemetry=d;lastFusionAt=Date.now();renderFusion();
+    return;
+  }
+  if(d.type==='cal'&&typeof d.prompt==='string'){
+    lastDeviceReading=Date.now();state.connected=true;clearTimeout(calTimer);calibrationState='progress';
+    calibrationMessage=`Step ${d.step}/${d.total}: ${d.prompt}${Number.isFinite(d.captured)&&Number.isFinite(d.needed)?` (${d.captured}/${d.needed} captured)`:''}`;
+    renderShell();renderTelemetry();if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cal_failed'){
+    lastDeviceReading=Date.now();state.connected=true;clearTimeout(calTimer);calibrationState='error';
+    calibrationMessage=`Adaptation incomplete (${d.reason||'failed'}); previous profile preserved.`;
+    slAddLog(`Calibration aborted (${d.reason||'failed'}); preserved=${d.preserved}`);
+    renderShell();renderTelemetry();if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cal_done'){
+    lastDeviceReading=Date.now();state.connected=true;clearTimeout(calTimer);calibrationState='complete';calibrationMessage='Voice adaptation saved on the ESP32.';
+    deviceAdapted=d.calibrated===true;deviceTelemetry=null;
+    if(Number.isFinite(d.loss_before)&&Number.isFinite(d.loss_after)) slAddLog(`Calibration SGD: ${d.epochs} ep in ${d.train_ms}ms, loss ${d.loss_before.toFixed(3)} -> ${d.loss_after.toFixed(3)}`);
+    renderShell();renderTelemetry();if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cw_enroll'){
+    lastDeviceReading=Date.now();state.connected=true;cwEnrolling=true;
+    cwMessage=`${d.phase==='pos'?'Step 1/2':'Step 2/2'}: ${d.prompt}`;
+    const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=false;
+    const st=$('#cwStep'); if(st) st.textContent=cwMessage;
+    renderShell();if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cw_done'){
+    lastDeviceReading=Date.now();state.connected=true;cwEnrolling=false;
+    cwMessage=`Enrolled "${d.word}" on ESP32 flash (threshold ${Number(d.threshold||0).toFixed(2)}). Now tracking live!`;
+    const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=true;
+    const st=$('#cwStep'); if(st) st.textContent=cwMessage;
+    slAddLog(`Enrolled custom filler "${d.word}" (thr=${Number(d.threshold||0).toFixed(2)}, saved=${d.saved}).`);
+    toast(`Now tracking "${d.word}"!`);
+    if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cw_failed'){
+    lastDeviceReading=Date.now();state.connected=true;cwEnrolling=false;
+    cwMessage=`Could not enroll "${d.word||''}" (${d.reason||'failed'}). Try again.`;
+    const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=true;
+    const st=$('#cwStep'); if(st) st.textContent=cwMessage;
+    slAddLog(`Custom word enrollment failed (${d.reason||'failed'}).`);
+    if(state.route==='voice')renderVoice();return;
+  }
+  if(d.type==='cw_list'){
+    cwWords = Array.isArray(d.words) ? d.words : [];
+    cwRenderList();
+    return;
+  }
+  if(d.type==='cw_refined'){
+    slAddLog(`Refined "${d.word}" threshold -> ${Number(d.threshold||0).toFixed(3)}`);
+    return;
+  }
+  if(d.type==='correction_applied'){
+    slAddLog(`Adapter [${d.profile}] -> ${d.label} | loss ${d.loss_before.toFixed(3)} -> ${d.loss_after.toFixed(3)} | ||dW||=${d.delta_norm.toFixed(4)} | replay=${d.replay}`);
+    return;
+  }
+  if(d.type==='pred_update'){
+    const bEl = $('#slBrierStatus');
+    if(bEl && Number.isFinite(d.brier) && Number.isFinite(d.base_brier)) bEl.textContent = `${d.brier.toFixed(4)} (${d.base_brier.toFixed(4)})`;
+    slAddLog(`Predictor #${d.updates} [${d.profile}] | ${(d.forecast*100).toFixed(0)}% -> y=${d.outcome} | Brier ${d.brier.toFixed(4)}`);
+    return;
+  }
+  if (d.type !== 'step' || !Array.isArray(d.probs) || d.probs.length !== 4) return;
+  lastDeviceReading = Date.now();
+  state.simulation = false;
+  state.connected = true;
+  state.profiles[0].name = d.profile || 'ESP32 profile';
+  state.active = state.profiles[0].id;
+  deviceAdapted = d.adapted === true;
+  deviceCounts = {uh:Number.isFinite(d.uh)?d.uh:0,um:Number.isFinite(d.um)?d.um:0};
+  devicePace = Number.isFinite(d.pace) ? d.pace : null;
+  deviceHasBase = d.has_base === true;
+  deviceBasePace = Number.isFinite(d.base_pace) ? d.base_pace : null;
+  devicePaceCal = d.pace_cal === true;
+  devicePacePct = Number.isFinite(d.pace_pct) ? d.pace_pct : 0;
+  deviceLevel = Number.isFinite(d.probs[1]) ? Math.max(0,Math.min(1,d.probs[1])) : 0;
+  deviceTelemetry = d;
+  const cEl=$('#slCorrStatus'); if(cEl) cEl.textContent=`Active (${Number.isFinite(d.corr)?d.corr:0} applied)`;
+  const pEl=$('#slPredStatus'); if(pEl) pEl.textContent=`${Number.isFinite(d.pred_upd)?d.pred_upd:0} updates`;
+  const oEl=$('#slObsStatus'); if(oEl) oEl.textContent=d.obs?'Silent observation':'Live cues';
+  const ob=$('#slObsBtn'); if(ob) ob.classList.toggle('on', Boolean(d.obs));
+  const hEl=$('#slHapticStatus');
+  if(hEl){
+    const mode=d.haptic_mode==='drv2605l'?'DRV2605L I2C':d.haptic_mode==='led'?'LED stub (GPIO 21)':d.haptic_ready?'Ready':'Not reported';
+    const cues=Number.isFinite(d.haptic_cues)?` · ${d.haptic_cues} pulses`:'';
+    hEl.textContent=d.obs?`${mode} (muted in observe)${cues}`:`${mode}${cues}`;
+  }
+  const fNote=$('#feedbackNote');
+  if(fNote){
+    if(d.haptic_ready===true){
+      const label=d.haptic_mode==='drv2605l'?'DRV2605L haptic':'LED cue';
+      fNote.textContent=d.obs?`${label} muted in observation mode`:`${label} active (${Number.isFinite(d.haptic_cues)?d.haptic_cues:0} pulses)`;
+    }else if(d.haptic_ready===false){
+      fNote.textContent='Haptic driver unavailable on device';
+    }else{
+      fNote.textContent='Device haptic/LED cue tracks live coaching mode';
+    }
+  }
+  if(d.custom_filler && typeof d.custom_filler === 'string' && d.custom_filler.length > 0){
+    const cid = Math.floor(Date.now() % 100000);
+    slCandidates.unshift({id:cid, t_ms:d.t_ms||0, label:d.custom_filler, filler:true, customSlot:Number.isFinite(d.custom_slot)?d.custom_slot:0, corrected:null});
+    if(slCandidates.length > 24) slCandidates.pop();
+    slRenderCandidates();
+    F.filler({word:d.custom_filler, confidence:Number.isFinite(d.custom_conf)?d.custom_conf:0.85, durMs:450, src:'ESP32'});
+  }else if(Number.isFinite(d.event_id) && d.event_id > 0){
+    slCandidates.unshift({id:d.event_id, t_ms:d.t_ms||0, label:d.label, filler:Boolean(d.filler_event), customSlot:-1, corrected:null});
+    if(slCandidates.length > 24) slCandidates.pop();
+    slRenderCandidates();
+  }
+  renderShell(); if(state.route==='live'){renderLive();renderTelemetry();}else if(state.route==='voice'){renderVoice();}
+  if (d.filler_event && (d.label === 'uh' || d.label === 'um')) F.filler({word:d.label,confidence:d.probs[d.label === 'uh'?2:3],durMs:450,src:'ESP32'});
+};
+liveEvents.onerror = deviceDisconnected;
+cwRenderList();
+$('#calPostureBtn')?.addEventListener('click', ()=>{
+  fetch('/vision/calibrate-posture', {method:'POST'}).then(r=>r.json()).then(d=>{toast(d.message||(d.ok?'Upright posture set':'Could not calibrate posture'))}).catch(()=>toast('Could not calibrate posture'));
+});
+$('#resetPostureBtn')?.addEventListener('click', ()=>{
+  fetch('/vision/reset-posture', {method:'POST'}).then(r=>r.json()).then(d=>{toast(d.message||'Baseline cleared')}).catch(()=>{});
+});
+$('#togSkeleton')?.addEventListener('click', e=>{
+  showSkeleton=!showSkeleton;e.currentTarget.classList.toggle('on',showSkeleton);e.currentTarget.setAttribute('aria-pressed',String(showSkeleton));renderFusion();
+});
+$('#togGuides')?.addEventListener('click', e=>{
+  showGuides=!showGuides;e.currentTarget.classList.toggle('on',showGuides);e.currentTarget.setAttribute('aria-pressed',String(showGuides));renderFusion();
+});
+</script></body></html>

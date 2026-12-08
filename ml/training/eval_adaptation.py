@@ -109,6 +109,113 @@ def predict_residual_sgd(
     return softmax(base_logits + embeddings @ W.T + b[None, :])
 
 
+def step_incremental_residual_sgd(
+    W: np.ndarray,
+    b: np.ndarray,
+    base_prob: np.ndarray,
+    embedding: np.ndarray,
+    correct_label: int,
+    lr: float = 0.01,
+    l2: float = 0.01,
+    steps: int = 3,
+    replay_samples: list[tuple[np.ndarray, np.ndarray, int]] | None = None,
+    replay_weight: float = 0.25,
+    max_weight_abs: float = 5.0,
+    max_grad_norm: float = 2.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Reference Python mirror of firmware PersonalAdapter::learnFromCorrection."""
+    W_new = W.astype(np.float32).copy()
+    b_new = b.astype(np.float32).copy()
+    num_classes = W_new.shape[0]
+    norm_emb = l2_normalize(embedding.astype(np.float32))
+    base_logits = np.log(np.clip(base_prob.astype(np.float32), 1e-6, 1.0))
+
+    samples: list[tuple[np.ndarray, np.ndarray, int, float]] = [
+        (base_logits, norm_emb, int(correct_label), 1.0)
+    ]
+    if replay_samples:
+        for r_probs, r_emb, r_lbl in replay_samples:
+            samples.append(
+                (
+                    np.log(np.clip(r_probs.astype(np.float32), 1e-6, 1.0)),
+                    l2_normalize(r_emb.astype(np.float32)),
+                    int(r_lbl),
+                    float(replay_weight),
+                )
+            )
+
+    total_weight = sum(s[3] for s in samples)
+    for _ in range(steps):
+        grad_W = np.zeros_like(W_new)
+        grad_b = np.zeros_like(b_new)
+        for s_logits, s_emb, s_lbl, s_w in samples:
+            probs = softmax(s_logits + W_new @ s_emb + b_new)
+            one_hot = np.zeros(num_classes, dtype=np.float32)
+            one_hot[s_lbl] = 1.0
+            err = (probs - one_hot) * s_w
+            grad_b += err
+            grad_W += np.outer(err, s_emb)
+
+        grad_W = grad_W / total_weight + l2 * W_new
+        grad_b = grad_b / total_weight + l2 * b_new
+        grad_norm = float(np.sqrt(np.sum(grad_W * grad_W) + np.sum(grad_b * grad_b)))
+        scale = min(1.0, max_grad_norm / grad_norm) if grad_norm > max_grad_norm else 1.0
+
+        W_new = np.clip(W_new - lr * scale * grad_W, -max_weight_abs, max_weight_abs)
+        b_new = np.clip(b_new - lr * scale * grad_b, -max_weight_abs, max_weight_abs)
+
+    return W_new, b_new
+
+
+def _stable_sigmoid(z: float) -> float:
+    if z >= 0.0:
+        return float(1.0 / (1.0 + np.exp(-z)))
+    ez = float(np.exp(z))
+    return float(ez / (1.0 + ez))
+
+
+def predict_residual_prefiller(
+    embedding: np.ndarray,
+    base_risk: float,
+    w: np.ndarray,
+    bias: float,
+    eps: float = 1e-6,
+) -> float:
+    """Reference Python mirror of firmware PersonalPredictor::predict."""
+    p0 = float(np.clip(base_risk, eps, 1.0 - eps))
+    base_logit = float(np.log(p0 / (1.0 - p0)))
+    norm_emb = l2_normalize(embedding.astype(np.float32))
+    z = base_logit + float(np.dot(w.astype(np.float32), norm_emb)) + float(bias)
+    return _stable_sigmoid(z)
+
+
+def step_residual_prefiller(
+    w: np.ndarray,
+    bias: float,
+    embedding: np.ndarray,
+    base_risk: float,
+    filler_occurred: bool,
+    lr: float = 0.01,
+    l2: float = 0.005,
+    max_weight_abs: float = 5.0,
+) -> tuple[np.ndarray, float, float]:
+    """Reference Python mirror of firmware PersonalPredictor::learn.
+
+    Returns (new_w, new_bias, prequential_forecast_before_update).
+    """
+    norm_emb = l2_normalize(embedding.astype(np.float32))
+    p = predict_residual_prefiller(norm_emb, base_risk, w, bias)
+    y = 1.0 if filler_occurred else 0.0
+    err = p - y
+    w_new = np.clip(
+        w.astype(np.float32) - lr * (err * norm_emb + l2 * w.astype(np.float32)),
+        -max_weight_abs,
+        max_weight_abs,
+    )
+    bias_new = float(np.clip(bias - lr * err, -max_weight_abs, max_weight_abs))
+    return w_new, bias_new, p
+
+
 def evaluate_few_shot_adaptation(
     model_path: Path,
     csv_path: Path,

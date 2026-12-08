@@ -19,6 +19,7 @@ public:
     void stop();
 
     bool isPlaying() const;
+    bool isReady() const;
 
 private:
     bool initialized_ = false;
