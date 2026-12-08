@@ -1,4 +1,6 @@
 import argparse
+import base64
+import binascii
 import glob
 import json
 import queue
@@ -11,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 import serial
 from coach_fusion import CoachFusion
+from pose_analyzer import PoseAnalyzer
 
 
 def find_default_port() -> str | None:
@@ -30,12 +33,27 @@ def parse_json_line(line: str) -> dict | None:
         return None
 
 
+def parse_jpg64_line(line: str) -> bytes | None:
+    prefix = "@JPG64 "
+    if not line.startswith(prefix):
+        return None
+    body = line[len(prefix) :].strip()
+    if not body:
+        return None
+    try:
+        raw = base64.b64decode(body, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return raw if len(raw) >= 16 and raw[:2] == b"\xff\xd8" else None
+
+
 class SerialHub:
     def __init__(self, port: str | None, baud: int = 115200, *, role="audio",
-                 on_payload=None, on_disconnect=None):
+                 on_payload=None, on_disconnect=None, on_frame=None):
         self.role = role
         self.on_payload = on_payload
         self.on_disconnect = on_disconnect
+        self.on_frame = on_frame
         self.requested_port = port
         self.port = port or find_default_port()
         self.baud = baud
@@ -90,6 +108,11 @@ class SerialHub:
                 time.sleep(1.0)
                 continue
             if not raw:
+                continue
+            if self.role == "vision" and raw.startswith("@JPG64 "):
+                frame_bytes = parse_jpg64_line(raw)
+                if frame_bytes is not None and self.on_frame:
+                    self.on_frame(frame_bytes)
                 continue
             payload = parse_json_line(raw)
             if payload is None:
@@ -175,15 +198,84 @@ class CoachHub:
         self.lock = threading.Lock()
         self.clients = []
         self.engine = CoachFusion(posture_cues=posture_cues)
+        self.pose = PoseAnalyzer()
         self.last_cw_list = None
         self.stop = threading.Event()
+        self.latest_jpg: bytes | None = None
+        self.frame_seq = 0
+        self.frame_at = float("-inf")
+        self.frame_cond = threading.Condition()
+        self._pose_event = threading.Event()
+        self._pending_jpg: bytes | None = None
         self.audio = SerialHub(audio_port, baud, on_payload=self._audio_packet,
                                on_disconnect=lambda: self._disconnect("audio"))
         self.vision = (SerialHub(vision_port, baud, role="vision", on_payload=self._vision_packet,
-                                on_disconnect=lambda: self._disconnect("vision"))
+                                on_disconnect=lambda: self._disconnect("vision"),
+                                on_frame=self._vision_frame)
                        if vision_port else None)
+        self.pose_thread = threading.Thread(target=self._pose_loop, daemon=True)
+        self.pose_thread.start()
         self.thread = threading.Thread(target=self._tick, daemon=True)
         self.thread.start()
+
+    def _snapshot_locked(self):
+        snap = self.engine.snapshot()
+        has_video = self.latest_jpg is not None and (time.monotonic() - self.frame_at) <= 3.0
+        snap["has_video"] = has_video
+        snap["frame_seq"] = self.frame_seq if has_video else 0
+        snap["pose"] = self.pose.snapshot() if has_video else self.pose.snapshot()
+        return snap
+
+    def _vision_frame(self, jpg_bytes: bytes):
+        with self.frame_cond:
+            self.latest_jpg = jpg_bytes
+            self.frame_seq += 1
+            self.frame_at = time.monotonic()
+            self._pending_jpg = jpg_bytes
+            self.frame_cond.notify_all()
+        self._pose_event.set()
+
+    def _pose_loop(self):
+        while not self.stop.is_set():
+            if not self._pose_event.wait(timeout=0.5):
+                continue
+            self._pose_event.clear()
+            if self.stop.is_set():
+                break
+            with self.frame_cond:
+                jpg = self._pending_jpg
+                self._pending_jpg = None
+            if not jpg:
+                continue
+            with self.lock:
+                audio = self.engine.audio
+                audio_fresh = audio is not None and (self.engine.clock() - self.engine.audio_at) <= self.engine.STALE_S
+                is_speaking = bool(audio_fresh and audio.get("label") in {"speech", "uh", "um"})
+                vision = self.engine.vision
+                vision_fresh = vision is not None and (self.engine.clock() - self.engine.vision_at) <= self.engine.STALE_S
+                esp_state = vision["state"] if (vision_fresh and vision.get("status") == "ready") else "unknown"
+                esp_conf = float(vision["confidence"]) if (vision_fresh and vision.get("status") == "ready") else 0.0
+            self.pose.analyze_jpeg(jpg, is_speaking=is_speaking, esp_state=esp_state, esp_confidence=esp_conf)
+
+    def get_latest_frame(self):
+        with self.frame_cond:
+            if self.latest_jpg is None or (time.monotonic() - self.frame_at) > 5.0:
+                return None, 0
+            return self.latest_jpg, self.frame_seq
+
+    def wait_next_frame(self, last_seq: int, timeout: float = 2.0):
+        with self.frame_cond:
+            if self.frame_seq == last_seq:
+                self.frame_cond.wait(timeout=timeout)
+            if self.latest_jpg is None or self.frame_seq == last_seq:
+                return None, last_seq
+            return self.latest_jpg, self.frame_seq
+
+    def calibrate_posture(self):
+        return self.pose.calibrate_upright()
+
+    def reset_posture_calibration(self):
+        self.pose.reset_calibration()
 
     def _publish_locked(self, packet):
         msg = f"data: {json.dumps(packet, allow_nan=False)}\n\n".encode("utf-8")
@@ -217,17 +309,21 @@ class CoachHub:
     def _disconnect(self, source):
         with self.lock:
             self.engine.disconnect(source)
+        if source == "vision":
+            with self.frame_cond:
+                self.latest_jpg = None
+                self.frame_cond.notify_all()
 
     def _tick(self):
-        while not self.stop.wait(0.25):
+        while not self.stop.wait(0.18):
             with self.lock:
-                self._publish_locked(self.engine.snapshot())
+                self._publish_locked(self._snapshot_locked())
 
     def subscribe(self):
         client = queue.Queue(maxsize=64)
         with self.lock:
             self.clients.append(client)
-            packets = [self.engine.snapshot()]
+            packets = [self._snapshot_locked()]
             if self.last_cw_list:
                 packets.append(self.last_cw_list)
             for packet in packets:
@@ -251,9 +347,13 @@ class CoachHub:
 
     def close(self):
         self.stop.set()
+        self._pose_event.set()
+        with self.frame_cond:
+            self.frame_cond.notify_all()
         self.audio.close()
         if self.vision:
             self.vision.close()
+        self.pose_thread.join(timeout=2)
         self.thread.join(timeout=2)
 
 
@@ -276,6 +376,46 @@ def make_handler(hub):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+            elif parsed.path == "/vision/frame.jpg":
+                jpg, _ = hub.get_latest_frame()
+                if not jpg:
+                    self.send_response(204)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(jpg)))
+                self.end_headers()
+                self.wfile.write(jpg)
+            elif parsed.path == "/vision/stream":
+                self.send_response(200)
+                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                last_seq = 0
+                try:
+                    jpg, last_seq = hub.get_latest_frame()
+                    if jpg:
+                        header = (
+                            f"--frame\r\nContent-Type: image/jpeg\r\n"
+                            f"Content-Length: {len(jpg)}\r\n\r\n"
+                        ).encode("ascii")
+                        self.wfile.write(header + jpg + b"\r\n")
+                        self.wfile.flush()
+                    while not hub.stop.is_set():
+                        jpg, new_seq = hub.wait_next_frame(last_seq, timeout=2.0)
+                        if jpg and new_seq != last_seq:
+                            last_seq = new_seq
+                            header = (
+                                f"--frame\r\nContent-Type: image/jpeg\r\n"
+                                f"Content-Length: {len(jpg)}\r\n\r\n"
+                            ).encode("ascii")
+                            self.wfile.write(header + jpg + b"\r\n")
+                            self.wfile.flush()
+                except Exception:
+                    pass
             elif parsed.path == "/events":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -379,6 +519,28 @@ def make_handler(hub):
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(b'{"ok":false}')
+            elif parsed.path == "/vision/calibrate-posture":
+                if not self._is_same_origin():
+                    self.send_error(403, "Same-origin dashboard request required")
+                    return
+                ok, message = hub.calibrate_posture()
+                body = json.dumps({"ok": ok, "message": message}).encode("utf-8")
+                self.send_response(200 if ok else 400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif parsed.path == "/vision/reset-posture":
+                if not self._is_same_origin():
+                    self.send_error(403, "Same-origin dashboard request required")
+                    return
+                hub.reset_posture_calibration()
+                body = b'{"ok":true,"message":"Upright posture baseline cleared."}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
             else:
                 self.send_error(404)
 

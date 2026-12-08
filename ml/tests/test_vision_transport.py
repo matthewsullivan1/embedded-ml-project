@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from live_dashboard import CoachHub, SerialHub, parse_json_line
+from live_dashboard import CoachHub, SerialHub, parse_jpg64_line, parse_json_line
 from capture_vision import capture_frame
 
 
@@ -63,3 +63,14 @@ def test_camera_frame_bytes_survive_newlines_and_serial_status():
     image = capture_frame(stream)
     assert image.mode == "L" and image.size == (96, 96)
     assert image.tobytes() == pixels
+
+
+def test_jpg64_parser_accepts_valid_jpeg_and_rejects_garbage():
+    import base64
+
+    fake_jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 32 + b"\xff\xd9"
+    encoded = base64.b64encode(fake_jpg).decode("ascii")
+    assert parse_jpg64_line(f"@JPG64 {encoded}\n") == fake_jpg
+    assert parse_jpg64_line("@JPG64 not-base64!!!\n") is None
+    assert parse_jpg64_line("@JPG64 " + base64.b64encode(b"not-a-jpeg-header-01234567").decode("ascii")) is None
+    assert parse_jpg64_line('@JSON {"type":"vision"}\n') is None
