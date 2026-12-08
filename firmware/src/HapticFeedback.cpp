@@ -256,6 +256,8 @@ void HapticFeedback::stop() {
     } else {
 
         if (!writeRegister(REG_GO, 0x00)) {
+            initialized_ = false;
+            playing_ = false;
             return;
         }
     }
@@ -265,4 +267,8 @@ void HapticFeedback::stop() {
 
 bool HapticFeedback::isPlaying() const {
     return playing_;
+}
+
+bool HapticFeedback::isReady() const {
+    return initialized_;
 }

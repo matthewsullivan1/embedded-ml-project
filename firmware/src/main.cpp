@@ -10,6 +10,8 @@
 #include "CorrectionHistory.h"
 #include "CustomFillerDetector.h"
 #include "FeatureExtractor.h"
+#include "HapticConfig.h"
+#include "HapticFeedback.h"
 #include "Microphone.h"
 #include "ModelRunner.h"
 #include "OutcomeMatcher.h"
@@ -18,7 +20,6 @@
 #include "SpeechCoach.h"
 #include "SpeechMetrics.h"
 #include "SpeechRateModelRunner.h"
-#include "HapticFeedback.h"
 #include "WifiDashboard.h"
 
 Microphone microphone;
@@ -53,6 +54,8 @@ constexpr uint32_t kInferenceStepMs = kInferenceStepFrames * kHopMs;  // 240 ms
 constexpr uint32_t kPeriodicFlushMs = 30000;
 // Sample one normal-speech candidate into CorrectionHistory every ~2s so missed fillers can be corrected
 constexpr uint32_t kSpeechSampleIntervalMs = 2000;
+// Minimum spacing between automatic haptic/LED cues in live coaching mode
+constexpr uint32_t kHapticCooldownMs = 3000;
 
 int16_t samples[kReadChunkSize];
 int16_t dcBlockedSamples[kReadChunkSize];
@@ -77,6 +80,25 @@ static const char* g_activeProfile = "user1";
 static bool g_observationMode = true;
 static uint32_t g_nextFillerEventId = 1;
 static uint32_t g_lastSpeechSampleMs = 0;
+static uint32_t g_hapticCues = 0;
+static uint32_t g_lastHapticMs = 0;
+
+static const char* hapticModeName() {
+    if (!haptic.isReady()) return "off";
+    return HapticConfig::USE_LED_STUB ? "led" : "drv2605l";
+}
+
+static bool triggerHapticCue(HapticEffect effect, bool recordIntervention) {
+    if (!haptic.playEffect(effect)) {
+        return false;
+    }
+    g_hapticCues++;
+    g_lastHapticMs = millis();
+    if (recordIntervention && !g_observationMode) {
+        outcomeMatcher.recordIntervention();
+    }
+    return true;
+}
 
 static char g_serialLineBuf[128] = {};
 static size_t g_serialLineLen = 0;
@@ -232,6 +254,8 @@ static void switchSpeakerProfile(const char* profileId) {
     customFiller.switchProfile(profileId);
     speechCoach.reset();
     g_lastSpeechSampleMs = 0;
+    g_hapticCues = 0;
+    g_lastHapticMs = 0;
 
     Serial.printf(
         "Switched active speaker profile to '%s' (pace: %s, SGD voice: %s, pred updates: %lu, custom words: %zu)\n",
@@ -274,6 +298,7 @@ static void dispatchCommand(char cmd) {
         announceCustomWords();
     } else if (cmd == 'x' || cmd == 'X') {
         speechCoach.reset();
+        g_hapticCues = 0;
         Serial.println("SpeechCoach: cleared 1-minute speaking stats.");
     } else if (cmd == 'o' || cmd == 'O') {
         g_observationMode = !g_observationMode;
@@ -294,9 +319,9 @@ static void dispatchCommand(char cmd) {
     } else if (cmd == 'm' || cmd == 'M') {
         printMemoryStats();
     } else if (cmd == 'h' || cmd == 'H') {
-        haptic.playEffect(HapticEffect::SinglePulse);
+        triggerHapticCue(HapticEffect::SinglePulse, true);
     } else if (cmd == 'j' || cmd == 'J') {
-        haptic.playEffect(HapticEffect::DoublePulse);
+        triggerHapticCue(HapticEffect::DoublePulse, true);
     } else if ((cmd == 's' || cmd == 'S') && g_hasSnap) {
         speechCoach.printReport(g_lastSnap);
         const OutcomeStats& os = outcomeMatcher.stats();
@@ -609,7 +634,15 @@ static void inferenceTask(void* /*param*/) {
                         if (strcmp(tip, "OK") != 0) {
                             activePaceTip = tip;
                             lastTipUntilMs = nowMs + 3500;
+                            if (nowMs - g_lastHapticMs >= kHapticCooldownMs) {
+                                triggerHapticCue(HapticEffect::DoublePulse, true);
+                            }
                         }
+                    }
+                }
+                if (!g_observationMode && (nowMs - g_lastHapticMs >= kHapticCooldownMs)) {
+                    if (g_lastSnap.newFillerEvent || cw.detected || g_lastSnap.earlyWarning) {
+                        triggerHapticCue(HapticEffect::SinglePulse, true);
                     }
                 }
                 if (g_observationMode || nowMs > lastTipUntilMs) {
@@ -689,7 +722,8 @@ static void inferenceTask(void* /*param*/) {
                         "\"filler_event\":%s,\"custom_filler\":\"%s\",\"custom_slot\":%d,\"custom_conf\":%.3f,"
                         "\"long_pause\":%s,\"fluency\":%.1f,"
                         "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
-                        "\"warns\":%u,\"pred_upd\":%lu,\"corr\":%lu,\"style\":\"%s\"}\n",
+                        "\"warns\":%u,\"pred_upd\":%lu,\"corr\":%lu,\"style\":\"%s\","
+                        "\"haptic_ready\":%s,\"haptic_mode\":\"%s\",\"haptic_cues\":%lu}\n",
                         static_cast<unsigned long>(audioEndMs),
                         static_cast<unsigned long>(totalInferenceMs),
                         static_cast<unsigned long>(rateElapsedMs),
@@ -723,7 +757,10 @@ static void inferenceTask(void* /*param*/) {
                         static_cast<unsigned>(g_lastSnap.earlyWarnings60s),
                         static_cast<unsigned long>(personalPredictor.updateCount()),
                         static_cast<unsigned long>(personalAdapter.correctionCount()),
-                        g_lastSnap.deliveryTag
+                        g_lastSnap.deliveryTag,
+                        haptic.isReady() ? "true" : "false",
+                        hapticModeName(),
+                        static_cast<unsigned long>(g_hapticCues)
                     );
                 }
 
@@ -743,13 +780,14 @@ static void inferenceTask(void* /*param*/) {
 
 void setup() {
     Serial.begin(115200);
-
-    if (!haptic.begin()) {
-        Serial.println("Haptic initialization failed");
-    }
-
     delay(1500);
     Serial.println("\n=== Adaptive Speaking Coach (ESP32-S3 + DS-CNN + ML Speech Rate + Continual Self-Learning) ===");
+
+    if (haptic.begin()) {
+        Serial.printf("Haptic feedback ready (%s)\n", hapticModeName());
+    } else {
+        Serial.println("Haptic initialization failed");
+    }
 
     featureExtractor.begin();
     speechMetrics.begin(millis());
@@ -815,7 +853,7 @@ void setup() {
     if (Serial && Serial.availableForWrite() >= 96) {
         Serial.println(
             "Listening live (OBSERVATION mode)! Commands: [1/2/3] profile | [c] calibrate | [k] cancel | "
-            "[p] 60s pace | [o] observe/cue | [f] save NVS | [m] memory | [r] reset | [s] report"
+            "[p] 60s pace | [o] observe/cue | [h/j] haptic | [f] save NVS | [m] memory | [r] reset | [s] report"
         );
     }
 }
