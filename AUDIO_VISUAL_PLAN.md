@@ -32,9 +32,23 @@ No existing audio model needs replacement for this extension.
   `inference_ms = 32.5 ms` (range `32-33 ms` across 10 consecutive frames),
   `capture_age_ms = 32-33 ms`, and raw `'j'` frame capture still works while
   inference runs.
-- Still unverified: fresh held-out test session (`teammate_test_1`) evaluated
-  with `ml/training/eval_vision.py`, and full two-board end-to-end validation
-  with the speech ESP32-S3 connected alongside the camera board.
+- Collected fresh held-out session `teammate_test_1` (80 frames, 20 per class;
+  480 total frames across 4 sessions with 0 cross-session exact duplicates) and
+  evaluated the frozen two-person model with `ml/training/eval_vision.py`
+  (`ml/artifacts/vision/teammate_test_1_eval.json`):
+  - Overall INT8 accuracy: **87.5%** (`70/80`), up from 50.0% on the 1-person
+    baseline.
+  - Accepted accuracy at confidence >= 0.80: **100.0%** (`37/37`, 0 false
+    positives; `turned_away` 20/20 at >= 0.996 confidence, `front_facing` 17/20
+    accepted with 20/20 argmax, `unknown` 0/20 false accepts with 19/20 argmax).
+  - Known gap: teammate 2 `arms_crossed` scored 11/20 argmax and 0/20 at >= 0.80
+    (max 0.707), matching the 3:1 training imbalance (`20` vs `60` frames/class)
+    and presenter-1-only early stopping. Default `turned_away` coaching works on
+    both presenters; `--posture-cues` would need balanced teammate 2 training
+    data (`teammate_train_2`) to fire reliably for teammate 2.
+- Still unverified: full two-board end-to-end validation in Live Studio with the
+  speech ESP32-S3 connected alongside the camera board (plus unplug/reconnect
+  and camera obstruction checks).
 
 ## Approved first demonstration
 
