@@ -195,6 +195,40 @@ details.card.confidence-details{padding:16px 18px}
 .cw-word{font-weight:600;font-size:14px;color:#fff}
 .cw-meta{font:500 11px var(--m);color:var(--mute)}
 .cal-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%}
+.pill-group{position:absolute;right:0;top:6px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.ph .pill-group .pill{position:static}
+.pill.vis i{background:#6ef5b5;box-shadow:0 0 8px #6ef5b5}
+.pill.vis.off i{background:#ff7d6b;box-shadow:0 0 8px #ff7d6b}
+.ph .vision-kpi-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px;max-width:none;width:100%}
+.vision-kpi-row .risk-card{display:grid;gap:6px;min-width:0;padding:15px 18px}
+.vision-kpi-row .risk-card strong{font:500 20px/1.2 var(--f)}
+.kpi-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kpi-badge{font:500 11px var(--m);padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.08);color:var(--l2);white-space:nowrap;flex:none}
+.live{grid-template-columns:minmax(0,1.28fr) minmax(420px,1fr)}
+.vision-viewport{position:relative;width:100%;aspect-ratio:1/1;border-radius:18px;overflow:hidden;background:radial-gradient(60% 60% at 50% 45%,rgba(90,56,160,.25),#06030c);border:1px solid rgba(189,165,255,.22);margin-bottom:12px}
+.vision-viewport img{width:100%;height:100%;object-fit:cover;display:block}
+.vision-viewport canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.v-hud-top{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;pointer-events:none;z-index:2}
+.v-chip{font:500 11px var(--m);padding:4px 9px;border-radius:99px;background:rgba(8,5,16,.74);border:1px solid rgba(255,255,255,.16);color:#f2ecff;backdrop-filter:blur(8px)}
+.v-chip.ok{border-color:rgba(110,245,181,.5);color:#9df8cc}
+.v-tip-bar{position:absolute;left:10px;right:10px;bottom:10px;padding:9px 12px;border-radius:12px;background:rgba(8,5,16,.82);border:1px solid rgba(189,165,255,.25);font-size:12px;line-height:1.35;color:#fff;backdrop-filter:blur(10px);z-index:2}
+.v-tip-bar[data-tone="low"]{border-color:rgba(110,245,181,.55);background:rgba(14,44,32,.84)}
+.v-tip-bar[data-tone="moderate"]{border-color:rgba(246,193,111,.6);background:rgba(56,38,14,.86)}
+.v-tip-bar[data-tone="elevated"]{border-color:rgba(255,125,107,.7);background:rgba(62,22,18,.88)}
+.v-offline{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:20px;text-align:center;color:var(--l2);background:rgba(8,5,16,.72);z-index:3}
+.v-offline strong{color:#fff;font:500 17px var(--f)}
+.v-offline[hidden]{display:none}
+.vision-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.vision-bars{display:grid;gap:8px;margin-bottom:12px}
+.v-metric{display:grid;grid-template-columns:92px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:12px}
+.v-metric output{text-align:right;font:500 12px var(--m);color:var(--l2)}
+.v-bar-good i{background:linear-gradient(90deg,#39b980,#7cf5be);box-shadow:0 0 10px rgba(110,245,181,.45)}
+.v-bar-warn i{background:linear-gradient(90deg,#d8902c,#ffd17c);box-shadow:0 0 10px rgba(246,193,111,.45)}
+.v-bar-issue i{background:linear-gradient(90deg,#d9483b,#ff8c78);box-shadow:0 0 10px rgba(255,125,107,.5)}
+.v-edge-box{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(189,165,255,.12);display:grid;gap:4px;margin-bottom:10px}
+.v-edge-box .big{font-size:18px}
+@media(max-width:1180px){.live,.live.offline{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.pill-group{position:static;margin-top:10px;justify-content:flex-start}.vision-kpi-row{grid-template-columns:repeat(2,minmax(0,1fr))}.vision-kpi-row .risk-card:last-child{grid-column:1/-1}}
 </style></head><body>
 <div class="app">
 <aside class="side"><div class="logo"><i></i>Fluent</div>
@@ -202,12 +236,13 @@ details.card.confidence-details{padding:16px 18px}
 <button class="ni on" aria-current="page" data-route="live"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4"/></svg><span>Live</span></button>
 <button class="ni" aria-current="false" data-route="voice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>My Voice</span></button>
 <button class="ni" aria-current="false" data-route="practice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/></svg><span>Practice</span></button></nav>
-<div class="sf"><div class="dev"><b id="devDot"></b><span id="devTxt"></span></div>
+<div class="sf"><div class="dev"><b id="devDot"></b><span id="devTxt"></span></div><div class="dev"><b id="visDot" class="off"></b><span id="visTxt">VISION OFFLINE</span></div>
 <button id="prof" class="prof" aria-label="Active device profile"><span class="av" id="av">—</span><span><strong id="pn"></strong><small>Device profile</small></span></button></div></aside>
 <main>
 <section id="page-live" class="page on">
-<header class="ph"><div><span class="hi" id="hi"></span><h1>Live Studio</h1><p>Listening for speech patterns in real time</p></div><span class="pill"><i></i><span id="modePill"></span></span>
-<div class="risk-status-row" aria-label="Speech feedback"><div class="card risk-card"><span class="lb">Speaking pace</span><strong id="paceLabel">Unavailable</strong><span class="note" id="paceNote">Waiting for measured pace</span></div><div class="card risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div><div class="card risk-card" id="feedbackCard" data-tone="unavailable"><span class="lb">On-screen feedback</span><strong id="feedbackLabel">No cue</strong><span class="note">Does not command device haptics</span></div></div></header>
+<header class="ph"><div><span class="hi" id="hi"></span><h1>Live Studio</h1><p>Dual ESP32-S3 audio and vision coaching in real time</p></div><div class="pill-group"><span class="pill"><i></i><span id="modePill"></span></span><span class="pill vis off" id="visionPill"><i></i><span id="visionPillTxt">VISION OFFLINE</span></span></div>
+<div class="risk-status-row" aria-label="Speech feedback"><div class="card risk-card"><span class="lb">Speaking pace</span><strong id="paceLabel">Unavailable</strong><span class="note" id="paceNote">Waiting for measured pace</span></div><div class="card risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div><div class="card risk-card" id="feedbackCard" data-tone="unavailable"><span class="lb">On-screen feedback</span><strong id="feedbackLabel">No cue</strong><span class="note">Does not command device haptics</span></div></div>
+<div class="vision-kpi-row" aria-label="Vision and posture feedback"><div class="card risk-card" id="postureCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Posture &amp; alignment</span><span class="kpi-badge" id="postureScoreBadge">—</span></div><strong id="postureLabel">Waiting for video</strong><span class="note" id="postureNote">Head-to-shoulder &amp; tilt geometry</span></div><div class="card risk-card" id="gestureCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Hand gestures</span><span class="kpi-badge" id="gestureScoreBadge">—</span></div><strong id="gestureLabel">Waiting for video</strong><span class="note" id="gestureNote">Open gesture box &amp; motion tracking</span></div><div class="card risk-card" id="orientationCard" data-tone="unavailable"><div class="kpi-head"><span class="lb">Audience &amp; edge CNN</span><span class="kpi-badge" id="visionLatencyBadge">—</span></div><strong id="orientationLabel">Waiting</strong><span class="note" id="orientationNote">ESP32-S3 INT8 + head alignment</span></div></div></header>
 <div class="live">
 <div class="card stage is-offline" id="stage"><canvas id="cw" aria-hidden="true"></canvas><canvas id="cc" aria-hidden="true"></canvas><div class="bar prog" id="prog" hidden><i></i></div><div class="sr" id="sr" aria-live="polite"></div><span class="tl"><i></i><span id="src">Waiting for ESP32</span></span><span class="tr" id="stT">00:00</span><div class="hint" id="hint"></div><div class="offline-setup"><strong>Waiting for your device</strong><span>Connect the ESP32 over USB. If it is plugged in, close any serial monitor and restart the dashboard server.</span></div></div>
 <div class="ctl"><div class="session-intro"><strong id="sessionPrompt">Tell me about something you are looking forward to this week.</strong><span id="connectionHelp" class="connection-help" role="status">Connect the ESP32 over USB before starting a session.</span></div><button id="go" class="pbtn" aria-keyshortcuts="Space" title="Space" disabled>Start session</button><button id="end" class="gbtn" hidden>End session</button><span class="sp"></span><button id="infBtn" class="gbtn" aria-expanded="false" aria-controls="infP">Live inference</button></div>
@@ -223,7 +258,19 @@ details.card.confidence-details{padding:16px 18px}
 <div class="row v"><span>ESP32 WebSocket</span><input id="ep" class="inp" spellcheck="false"><div class="btns"><button class="gbtn" id="bCon">Connect</button><button class="gbtn" id="bDis">Disconnect</button></div></div>
 </div></details></div>
 <div class="rs">
-<div class="card" id="visionCard"><h2>Presentation view <span class="mono" id="visionStatus">Not connected</span></h2><p id="visionState" class="big" style="font-size:24px">Waiting for camera board</p><p class="note" id="visionDetail">Your speech coach works independently while vision is unavailable.</p><div class="row"><span class="lb">Combined guidance</span><span class="mono" id="fusionMode">Observing</span></div><p id="fusionCue" role="status" aria-live="polite">No combined cue</p><details><summary>Recent combined cues</summary><ol id="fusionHistory"><li class="note">No cues yet.</li></ol></details></div>
+<div class="card" id="visionCard"><h2>Vision &amp; Posture Coach <span class="mono" id="visionStatus">Not connected</span></h2>
+<div class="vision-viewport"><img id="visionVideo" alt="Live camera feed from Vision ESP32-S3"><canvas id="poseCanvas" aria-hidden="true"></canvas>
+<div class="v-hud-top"><span class="v-chip" id="vCamChip">ESP32-S3 #2 · CAM</span><span class="v-chip" id="vPoseChip">Skeleton idle</span></div>
+<div class="v-tip-bar" id="poseTipBanner" data-tone="unavailable">Waiting for live video from Vision ESP32-S3...</div>
+<div class="v-offline" id="visionOfflineMask"><strong>Camera feed waiting</strong><span class="note">Connect Vision ESP32-S3 over USB to stream live video and skeleton posture coaching.</span></div></div>
+<div class="vision-actions"><button type="button" id="calPostureBtn" class="sl-btn">Set upright posture</button><button type="button" id="resetPostureBtn" class="sl-btn">Reset</button><button type="button" id="togSkeleton" class="sl-btn on" aria-pressed="true">Skeleton</button><button type="button" id="togGuides" class="sl-btn on" aria-pressed="true">Gesture zone</button></div>
+<div class="vision-bars">
+<div class="v-metric"><span>Posture</span><div class="bar v-bar-good" id="vPostureBar"><i></i></div><output id="vPostureOut">—</output></div>
+<div class="v-metric"><span>Hand motion</span><div class="bar v-bar-good" id="vMotionBar"><i></i></div><output id="vMotionOut">—</output></div>
+<div class="v-metric"><span>Gestures</span><div class="bar v-bar-good" id="vGestureBar"><i></i></div><output id="vGestureOut">—</output></div>
+</div>
+<div class="v-edge-box"><div class="row"><span class="lb">ESP32-S3 on-device INT8 CNN</span><span class="mono" id="vCnnMode">96x96 edge</span></div><p id="visionState" class="big">Waiting for camera board</p><p class="note" id="visionDetail">Your speech coach works independently while vision is unavailable.</p></div>
+<div class="row"><span class="lb">Combined guidance</span><span class="mono" id="fusionMode">Observing</span></div><p id="fusionCue" role="status" aria-live="polite" style="margin:4px 0 8px;font-weight:500">No combined cue</p><details><summary>Recent combined cues</summary><ol id="fusionHistory"><li class="note">No cues yet.</li></ol></details></div>
 <div class="card"><h2>Current session</h2><div class="mg"><div><span class="lb">Time</span><span class="big" id="mT">00:00</span></div><div><span class="lb">Fillers</span><span class="big" id="mF">0</span></div><div><span class="lb">Rate</span><span class="big" id="mR">0.0<small style="font-size:12px;color:var(--mute)"> / min</small></span></div><div><span class="lb">Visual pops</span><span class="big" id="mH">0</span></div></div><p class="note" id="sessionState">No session started yet.</p></div>
 <div class="card"><h2>Detected patterns</h2><div id="pats"></div></div>
 <div class="card"><h2>Speaking pace <span class="mono" id="bV"></span></h2><div class="mg"><div><span class="lb">Current · syll/s</span><span class="big" id="cV" style="font-size:28px">—</span></div><div><span class="lb">Baseline</span><span class="big" id="bV2" style="font-size:28px">—</span></div></div><div class="cmp" hidden><i id="cF"></i><s id="cM"></s></div><p class="note" id="cN">Baseline not in USB telemetry.</p></div>
@@ -281,7 +328,7 @@ const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:
 profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
 live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0},prompt:DP,target:0}};
 let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
-let fusionTelemetry=null,lastFusionAt=0,lastFusionHistory='';
+let fusionTelemetry=null,lastFusionAt=0,lastFusionHistory='',renderedFrameSeq=0,frameLoading=false,showSkeleton=true,showGuides=true;
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
 const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
 const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};
@@ -349,19 +396,186 @@ function settledStatus(slot,next,now,dwell=2500){
  return slot.value;
 }
 function clearSpeechStatus(){for(const slot of Object.values(displayState)){slot.value='Unavailable';slot.candidate=null;slot.lastSeen=0;slot.valueAt=0;slot.samples=0}}
+function setMetricBar(barId,outId,pct,suffix,tone){
+ const bar=$(barId),out=$(outId);if(!bar||!out)return;
+ const ok=Number.isFinite(pct);
+ const clamped=ok?Math.max(0,Math.min(100,Math.round(pct))):0;
+ bar.className='bar '+(tone==='issue'?'v-bar-issue':tone==='warn'?'v-bar-warn':'v-bar-good');
+ bar.firstElementChild.style.width=(ok?clamped:0)+'%';
+ out.textContent=ok?clamped+(suffix||''):'—';
+}
+function drawPoseSkeleton(pose){
+ const canvas=$('#poseCanvas');if(!canvas)return;
+ const rect=canvas.getBoundingClientRect();
+ const w=Math.max(1,Math.round(rect.width)),h=Math.max(1,Math.round(rect.height));
+ const dpr=Math.min(2,window.devicePixelRatio||1);
+ if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
+ const ctx=canvas.getContext('2d');if(!ctx)return;
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.clearRect(0,0,w,h);
+ if(!pose||!pose.person_present||!Array.isArray(pose.keypoints)||pose.keypoints.length<11)return;
+ const colors={good:'#6ef5b5',warn:'#ffd17c',issue:'#ff7d6b'};
+ const fills={good:'rgba(110,245,181,0.10)',warn:'rgba(255,209,124,0.13)',issue:'rgba(255,125,107,0.15)'};
+ if(showGuides&&pose.guides){
+  const gb=pose.guides.gesture_box;
+  if(gb){
+   const gx=gb.x*w,gy=gb.y*h,gw=gb.w*w,gh=gb.h*h;
+   ctx.save();
+   ctx.fillStyle=fills[gb.status]||fills.good;
+   ctx.strokeStyle=colors[gb.status]||colors.good;
+   ctx.lineWidth=1.5;ctx.setLineDash([6,5]);
+   ctx.beginPath();ctx.roundRect(gx,gy,gw,gh,10);ctx.fill();ctx.stroke();
+   ctx.setLineDash([]);
+   ctx.font='600 10px "JetBrains Mono",monospace';
+   ctx.fillStyle=colors[gb.status]||colors.good;
+   ctx.fillText(gb.active?'GESTURE ZONE · ACTIVE':'GESTURE ZONE',gx+8,Math.min(h-10,gy+14));
+   ctx.restore();
+  }
+  const sl=pose.guides.shoulder_line;
+  if(sl&&(pose.calibrated||sl.status!=='good')){
+   ctx.save();
+   ctx.strokeStyle=sl.status==='issue'?'rgba(255,125,107,0.85)':'rgba(189,165,255,0.75)';
+   ctx.lineWidth=1.5;ctx.setLineDash([5,4]);
+   const iy=sl.ideal_y*h;
+   ctx.beginPath();ctx.moveTo(sl.x1*w,iy);ctx.lineTo(sl.x2*w,iy);ctx.stroke();
+   ctx.setLineDash([]);
+   ctx.font='600 9px "JetBrains Mono",monospace';
+   ctx.fillStyle='rgba(235,225,255,0.9)';
+   ctx.fillText('UPRIGHT LINE',Math.max(8,sl.x1*w),Math.max(26,iy-5));
+   ctx.restore();
+  }
+ }
+ if(showSkeleton){
+  const kps=pose.keypoints;
+  const bones=Array.isArray(pose.bones)?pose.bones:[];
+  for(const b of bones){
+   const a=kps[b[0]],c=kps[b[1]],st=b[2]||'good';
+   if(!a||!c)continue;
+   const col=colors[st]||colors.good;
+   ctx.save();
+   ctx.strokeStyle=col;ctx.lineWidth=3.5;ctx.lineCap='round';
+   ctx.shadowColor=col;ctx.shadowBlur=10;
+   ctx.beginPath();ctx.moveTo(a[0]*w,a[1]*h);ctx.lineTo(c[0]*w,c[1]*h);ctx.stroke();
+   ctx.restore();
+  }
+  for(let i=0;i<Math.min(13,kps.length);i++){
+   const pt=kps[i];if(!pt||pt[2]<0.24)continue;
+   const x=pt[0]*w,y=pt[1]*h;
+   const isWrist=(i===9||i===10),isShoulder=(i===5||i===6);
+   let st='good';
+   if(i<=4&&pose.turned_away)st='issue';
+   else if(isShoulder&&pose.slouching)st='issue';
+   else if(isShoulder&&pose.uneven_shoulders)st='warn';
+   else if(i>=7&&i<=10&&pose.arms_crossed)st='issue';
+   else if(i>=7&&i<=10&&pose.hands_static)st='warn';
+   const col=colors[st];
+   ctx.save();
+   if(isWrist||isShoulder){
+    ctx.beginPath();ctx.arc(x,y,isWrist?9:7,0,Math.PI*2);
+    ctx.strokeStyle=col;ctx.lineWidth=2;ctx.globalAlpha=0.65;ctx.stroke();
+    ctx.globalAlpha=1;
+   }
+   ctx.beginPath();ctx.arc(x,y,isWrist?5:4,0,Math.PI*2);
+   ctx.fillStyle=col;ctx.shadowColor=col;ctx.shadowBlur=8;ctx.fill();
+   ctx.beginPath();ctx.arc(x,y,1.8,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+   ctx.restore();
+  }
+  const callouts=Array.isArray(pose.callouts)?pose.callouts:[];
+  ctx.save();
+  ctx.font='600 11px "Plus Jakarta Sans",sans-serif';
+  callouts.forEach((c,idx)=>{
+   const text=String(c.text||'');if(!text)return;
+   const col=colors[c.severity]||colors.warn;
+   const tw=ctx.measureText(text).width+24,th=24;
+   const px=Math.max(10,Math.min(w-tw-10,c.x*w-tw/2));
+   const py=Math.max(38+idx*28,Math.min(h-58,c.y*h-th/2));
+   ctx.fillStyle='rgba(10,6,20,0.88)';ctx.strokeStyle=col;ctx.lineWidth=1.5;
+   ctx.beginPath();ctx.roundRect(px,py,tw,th,99);ctx.fill();ctx.stroke();
+   ctx.beginPath();ctx.arc(px+11,py+th/2,3.5,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();
+   ctx.fillStyle='#fff';ctx.fillText(text,px+19,py+15.5);
+  });
+  ctx.restore();
+ }
+}
 function renderFusion(){
  const f=Date.now()-lastFusionAt<3000?fusionTelemetry:null;
  const status=f?.vision_status||'disconnected';
+ const connected=status!=='disconnected';
  const statuses={ready:'On-device model',model_missing:'Model needed',camera_error:'Camera unavailable',model_error:'Model error',disconnected:'Not connected'};
  const names={front_facing:'Facing forward · arms relaxed',arms_crossed:'Arms crossed',turned_away:'Turned away',unknown:'View uncertain'};
  $('#visionStatus').textContent=statuses[status]||'Unavailable';
  $('#visionState').textContent=status==='ready'?(names[f.vision_state]||'View uncertain'):status==='model_missing'?'Camera connected · collect training examples':'Waiting for camera observations';
- $('#visionDetail').textContent=status==='ready'?`${Number.isFinite(f.vision_confidence)?Math.round(f.vision_confidence*100)+'% confidence':'Confidence unavailable'} · ${Number.isFinite(f.inference_ms)?f.inference_ms+' ms inference':'Timing unavailable'}`:'Speech feedback remains available independently.';
+ $('#visionDetail').textContent=status==='ready'?`${Number.isFinite(f.vision_confidence)?Math.round(f.vision_confidence*100)+'% confidence':'Confidence unavailable'} · ${Number.isFinite(f.inference_ms)?f.inference_ms+' ms on ESP32':'Timing unavailable'}`:'Speech feedback remains available independently.';
+ const vDot=$('#visDot'),vTxt=$('#visTxt'),vPill=$('#visionPill'),vPillTxt=$('#visionPillTxt');
+ if(vDot)vDot.className=status==='ready'?'ok':'off';
+ if(vTxt)vTxt.textContent=status==='ready'?'VISION LIVE':connected?'VISION READY':'VISION OFFLINE';
+ if(vPill)vPill.classList.toggle('off',status!=='ready');
+ if(vPillTxt)vPillTxt.textContent=status==='ready'?(Number.isFinite(f.inference_ms)?`VISION LIVE · ${f.inference_ms}ms`:'VISION LIVE'):'VISION OFFLINE';
+ const img=$('#visionVideo'),mask=$('#visionOfflineMask');
+ const hasVideo=Boolean(f?.has_video);
+ if(img&&mask){
+  mask.hidden=hasVideo;
+  const seq=Number(f?.frame_seq)||0;
+  if(hasVideo&&seq&&seq!==renderedFrameSeq&&!frameLoading){
+   frameLoading=true;
+   const loader=new Image();
+   loader.onload=()=>{img.src=loader.src;renderedFrameSeq=seq;frameLoading=false};
+   loader.onerror=()=>{frameLoading=false};
+   loader.src='/vision/frame.jpg?s='+seq;
+  }else if(!hasVideo&&renderedFrameSeq){
+   renderedFrameSeq=0;frameLoading=false;img.removeAttribute('src');
+  }
+ }
+ const pose=f?.pose||null;
+ const poseReady=Boolean(hasVideo&&pose&&pose.status==='ready');
+ const vCam=$('#vCamChip'),vPose=$('#vPoseChip'),tip=$('#poseTipBanner');
+ if(vCam){vCam.textContent=status==='ready'&&Number.isFinite(f.inference_ms)?`ESP32 #2 · ${f.inference_ms}ms CNN`:'ESP32-S3 #2 · CAM';vCam.classList.toggle('ok',status==='ready')}
+ if(vPose){vPose.textContent=poseReady&&Number.isFinite(pose.pose_ms)?`17-pt skeleton · ${pose.pose_ms}ms`:pose?.status==='unavailable'?'Skeleton unavailable':'Skeleton idle';vPose.classList.toggle('ok',poseReady&&pose.person_present)}
+ const pCard=$('#postureCard'),gCard=$('#gestureCard'),oCard=$('#orientationCard');
+ if(poseReady&&pose.person_present){
+  const pTone=pose.slouching?'elevated':(pose.uneven_shoulders||pose.arms_crossed)?'moderate':'low';
+  const gTone=pose.arms_crossed?'elevated':(pose.hands_static||!pose.hands_visible)?'moderate':'low';
+  const oTone=pose.turned_away?'elevated':'low';
+  if(pCard)pCard.dataset.tone=pTone;
+  if(gCard)gCard.dataset.tone=gTone;
+  if(oCard)oCard.dataset.tone=oTone;
+  $('#postureLabel').textContent=pose.posture_label;
+  $('#postureScoreBadge').textContent=pose.posture_score+'/100';
+  $('#postureNote').textContent=(Number.isFinite(pose.shoulder_tilt_deg)?`Shoulder tilt ${pose.shoulder_tilt_deg} deg`:'Aligned')+(pose.calibrated?' · calibrated':'');
+  $('#gestureLabel').textContent=pose.gesture_label;
+  $('#gestureScoreBadge').textContent=pose.hand_energy+'% motion';
+  $('#gestureNote').textContent=pose.arms_crossed?'Uncross arms for open presence':pose.hands_static?'Move hands naturally while speaking':pose.hands_in_zone?'Hands inside chest gesture box':'Bring hands into chest gesture zone';
+  $('#orientationLabel').textContent=pose.orientation_label;
+  $('#visionLatencyBadge').textContent=Number.isFinite(f.inference_ms)?f.inference_ms+' ms':'—';
+  $('#orientationNote').textContent=`ESP32 CNN: ${names[f.vision_state]||'Uncertain'}`;
+  setMetricBar('#vPostureBar','#vPostureOut',pose.posture_score,'/100',pTone==='elevated'?'issue':pTone==='moderate'?'warn':'good');
+  setMetricBar('#vMotionBar','#vMotionOut',pose.hand_energy,'%',pose.hands_static?'warn':'good');
+  setMetricBar('#vGestureBar','#vGestureOut',pose.gesture_score,'/100',gTone==='elevated'?'issue':gTone==='moderate'?'warn':'good');
+  if(tip){tip.textContent=pose.top_tip;tip.dataset.tone=pose.issues?.length?(pose.issues[0].severity==='issue'?'elevated':'moderate'):'low'}
+ }else{
+  if(pCard)pCard.dataset.tone='unavailable';if(gCard)gCard.dataset.tone='unavailable';if(oCard)oCard.dataset.tone=status==='ready'&&f.vision_state==='turned_away'?'elevated':'unavailable';
+  $('#postureLabel').textContent=hasVideo?'No speaker in view':'Waiting for video';
+  $('#postureScoreBadge').textContent='—';
+  $('#postureNote').textContent='Head-to-shoulder & tilt geometry';
+  $('#gestureLabel').textContent=hasVideo?'Waiting for speaker':'Waiting for video';
+  $('#gestureScoreBadge').textContent='—';
+  $('#gestureNote').textContent='Open gesture box & motion tracking';
+  $('#orientationLabel').textContent=status==='ready'?(names[f.vision_state]||'View uncertain'):'Waiting';
+  $('#visionLatencyBadge').textContent=Number.isFinite(f?.inference_ms)?f.inference_ms+' ms':'—';
+  $('#orientationNote').textContent='ESP32-S3 INT8 + head alignment';
+  setMetricBar('#vPostureBar','#vPostureOut',null,'','good');
+  setMetricBar('#vMotionBar','#vMotionOut',null,'','good');
+  setMetricBar('#vGestureBar','#vGestureOut',null,'','good');
+  if(tip){tip.textContent=pose?.top_tip||'Waiting for live video from Vision ESP32-S3...';tip.dataset.tone='unavailable'}
+ }
+ drawPoseSkeleton(poseReady?pose:null);
  const enabled=f&&f.audio_ready&&!f.observation_mode&&state.live.running;
+ const poseIssue=poseReady&&pose.person_present&&Array.isArray(pose.issues)&&pose.issues.length?pose.issues[0]:null;
  $('#fusionMode').textContent=!state.live.running?'Session paused':f?.observation_mode?'Observation mode':'Live guidance';
- $('#fusionCue').textContent=enabled&&f.cue?f.message:'No combined cue';
+ $('#fusionCue').textContent=enabled&&f.cue?f.message:(poseIssue?poseIssue.text:'No combined cue');
  // Reuse the existing primary cue card so visual and audio cues do not compete.
  if(enabled&&f.cue){$('#feedbackLabel').textContent=f.cue==='face_audience'?'Face your audience':'Relax your arms';$('#feedbackCard').dataset.tone='moderate'}
+ else if(enabled&&poseIssue){$('#feedbackLabel').textContent=poseIssue.code==='slouching'?'Lift posture':poseIssue.code==='arms_crossed'?'Uncross arms':poseIssue.code==='hands_static'?'Move hands':'Adjust posture';$('#feedbackCard').dataset.tone=poseIssue.severity==='issue'?'elevated':'moderate'}
  else{
   const band=state.connected?displayState.trend.value:'Unavailable';
   $('#feedbackLabel').textContent=band==='Elevated'?'Gentle cue':band==='Moderate'?'Subtle cue':'No cue';
@@ -685,12 +899,6 @@ liveEvents.onmessage = event => {
   try { d = JSON.parse(event.data); } catch { return; }
   if(d.type==='fusion'){
     fusionTelemetry=d;lastFusionAt=Date.now();renderFusion();
-    // When a combined cue expires, restore the audio-only card without
-    // treating repeated fusion snapshots as new acoustic measurements.
-    if(!d.cue||d.observation_mode||!state.live.running){
-      const band=displayState.trend.value;
-      $('#feedbackLabel').textContent=band==='Elevated'?'Gentle cue':band==='Moderate'?'Subtle cue':'No cue';
-    }
     return;
   }
   if(d.type==='cal'&&typeof d.prompt==='string'){
@@ -788,4 +996,16 @@ liveEvents.onmessage = event => {
 };
 liveEvents.onerror = deviceDisconnected;
 cwRenderList();
+$('#calPostureBtn')?.addEventListener('click', ()=>{
+  fetch('/vision/calibrate-posture', {method:'POST'}).then(r=>r.json()).then(d=>{toast(d.message||(d.ok?'Upright posture set':'Could not calibrate posture'))}).catch(()=>toast('Could not calibrate posture'));
+});
+$('#resetPostureBtn')?.addEventListener('click', ()=>{
+  fetch('/vision/reset-posture', {method:'POST'}).then(r=>r.json()).then(d=>{toast(d.message||'Baseline cleared')}).catch(()=>{});
+});
+$('#togSkeleton')?.addEventListener('click', e=>{
+  showSkeleton=!showSkeleton;e.currentTarget.classList.toggle('on',showSkeleton);e.currentTarget.setAttribute('aria-pressed',String(showSkeleton));renderFusion();
+});
+$('#togGuides')?.addEventListener('click', e=>{
+  showGuides=!showGuides;e.currentTarget.classList.toggle('on',showGuides);e.currentTarget.setAttribute('aria-pressed',String(showGuides));renderFusion();
+});
 </script></body></html>

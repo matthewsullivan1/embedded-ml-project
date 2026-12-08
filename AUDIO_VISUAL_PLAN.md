@@ -49,10 +49,23 @@ No existing audio model needs replacement for this extension.
 - Verified simultaneous two-board Live Studio operation over USB:
   - Speech board: `/dev/cu.usbmodem101` (MAC `1c:db:d4:74:49:c8`), streaming
     `type: "step"` packets (`profile: "user1"`, `DEVICE LIVE`).
-  - Camera board: `/dev/cu.usbmodem2101` (MAC `e0:72:a1:fb:57:5c`), streaming
-    `type: "vision"` packets (`On-device model`, `32-33 ms` inference).
-  - Verified live rendered UI at `http://127.0.0.1:8901` with both boards active
-    and 0 browser console errors.
+  - Camera board: `/dev/cu.usbmodem2101` (MAC `e0:72:a1:fb:57:5c`), upgraded to
+    capture 240x240 RGB565, downsample to 96x96 grayscale for the on-device
+    INT8 CNN (`32 ms` inference, 15.7% SRAM / 19.6% Flash), and stream live
+    240x240 color JPEG frames (`@JPG64`) over USB alongside `@JSON` telemetry.
+  - Companion Pose & Gesture Analyzer (`ml/scripts/pose_analyzer.py`, running
+    offline Google MoveNet Thunder FP16 on the laptop at ~11-12 ms/frame —
+    explicitly labeled as companion pose analytics, not on-device ESP32 pose):
+    extracts 17 COCO keypoints to compute posture score, slouching, shoulder
+    tilt, crossed arms, chest gesture-zone presence, and rolling hand-motion
+    energy, with 1-click upright posture calibration (`/vision/calibrate-posture`).
+  - Upgraded Live Studio UI (`ml/scripts/live_dashboard.html`) with dual board
+    indicators, 6 KPI tiles (3 speech + 3 vision), live double-buffered camera
+    viewport (`/vision/frame.jpg?s=<seq>`) with color-coded 17-point skeleton,
+    upright reference line, speaker gesture zone box, and on-body coaching
+    callouts.
+  - 45 automated Python/dashboard/pose/vision tests pass; verified live
+    rendered UI at `http://127.0.0.1:8901` with 0 console errors.
 - Remaining live rehearsal checks before presenting: switch off silent
   observation mode and start a session to observe a live `Face your audience`
   cue while speaking turned away (> 3 s), verify camera obstruction falls back to
