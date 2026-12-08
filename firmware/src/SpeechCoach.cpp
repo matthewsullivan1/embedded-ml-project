@@ -58,7 +58,8 @@ CoachSnapshot SpeechCoach::update(
     float preFillerProb,
     bool hasPreFillerHead,
     float stepSec,
-    bool observationMode
+    bool observationMode,
+    bool suppressFillerEvent
 ) {
     float energy = 0.0f;
     float flux = 0.0f;
@@ -73,18 +74,30 @@ CoachSnapshot SpeechCoach::update(
     const float conf = probs[bestIdx];
 
     // Combined filler confidence catches split "uh" + "um" frames.
-    // Require either 2 consecutive filler frames (sustained hesitation) OR very high solo
-    // confidence so quick nasal words like "and" or "umbrella" do not falsely increment um/uh.
+    // Require clear margin over speech plus either 2 consecutive sustained frames OR very
+    // high isolated filler confidence so ordinary vowels/nasals in running speech do not
+    // falsely fire "uh"/"um". When a custom filler word matched this window, suppress CNN
+    // uh/um firing so words like "matlab" are not miscounted as "um"/"uh".
     const float combinedFiller = probs[2] + probs[3];
+    const bool fillerBeatsSpeech =
+        (probs[0] < 0.35f) && (combinedFiller >= probs[1] + kFillerSpeechMargin);
     const bool softFillerFrame =
-        (combinedFiller >= kCombinedFillerThresh) ||
-        (bestIdx == 2 && probs[2] >= kUhSoloThresh) ||
-        (bestIdx == 3 && probs[3] >= kUmSoloThresh);
+        !suppressFillerEvent && fillerBeatsSpeech && (
+            (combinedFiller >= kCombinedFillerThresh) ||
+            (bestIdx == 2 && probs[2] >= kUhSoloThresh) ||
+            (bestIdx == 3 && probs[3] >= kUmSoloThresh)
+        );
     const bool instantFillerFrame =
-        (bestIdx == 2 && probs[2] >= kUhInstantThresh) ||
-        (bestIdx == 3 && probs[3] >= kUmInstantThresh);
+        !suppressFillerEvent &&
+        (probs[0] < 0.10f) &&
+        (probs[1] <= kInstantMaxSpeechProb) && (
+            (bestIdx == 2 && probs[2] >= kUhInstantThresh) ||
+            (bestIdx == 3 && probs[3] >= kUmInstantThresh)
+        );
 
-    if (softFillerFrame) {
+    if (suppressFillerEvent) {
+        fillerStreak_ = 0;
+    } else if (softFillerFrame) {
         if (fillerStreak_ < 255) {
             fillerStreak_++;
         }
@@ -92,15 +105,15 @@ CoachSnapshot SpeechCoach::update(
         fillerStreak_ = 0;
     }
 
-    const bool isFullFiller = instantFillerFrame || (fillerStreak_ >= 2);
+    const bool isFullFiller = !suppressFillerEvent && (instantFillerFrame || (fillerStreak_ >= 2));
 
     uint8_t displayLabel = bestIdx;
     float displayConf = conf;
     if (isFullFiller) {
         displayLabel = (probs[2] >= probs[3]) ? 2 : 3;
         displayConf = fmaxf(probs[displayLabel], combinedFiller);
-    } else if (softFillerFrame && bestIdx >= 2) {
-        // Brief 1-step nasal blip (e.g. "and") stays shown as speech unless sustained
+    } else if (bestIdx >= 2) {
+        // Unconfirmed 1-step or low-margin filler blip stays shown as speech
         displayLabel = 1;
         displayConf = probs[1];
     }
@@ -123,16 +136,21 @@ CoachSnapshot SpeechCoach::update(
         pauseCountedThisStreak_ = false;
     }
 
-    // 2. De-duplicate filler events (cooldown of 3 steps ~ 0.72s prevents counting 1 filler 4 times)
+    // 2. De-duplicate filler events (~1.2s cooldown prevents counting one filler twice,
+    //    and suppresses trailing uh/um blips right after a custom filler word match)
     if (fillerCooldownSteps_ > 0) {
         fillerCooldownSteps_--;
     }
     bool uhEvent = false;
     bool umEvent = false;
-    if (isFullFiller && fillerCooldownSteps_ == 0) {
+    if (suppressFillerEvent) {
+        if (fillerCooldownSteps_ < kFillerCooldownSteps) {
+            fillerCooldownSteps_ = kFillerCooldownSteps;
+        }
+    } else if (isFullFiller && fillerCooldownSteps_ == 0) {
         uhEvent = (displayLabel == 2);
         umEvent = (displayLabel == 3);
-        fillerCooldownSteps_ = 3;
+        fillerCooldownSteps_ = kFillerCooldownSteps;
     }
 
     // 3. Speaker's recent baseline spectral flux during steady speech (past 60s)

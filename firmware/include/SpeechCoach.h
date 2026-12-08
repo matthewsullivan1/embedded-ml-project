@@ -39,11 +39,14 @@ struct CoachSnapshot {
 class SpeechCoach {
 public:
     static constexpr size_t kWindowSteps = 250;     // 250 * 0.24s = 60 seconds
-    static constexpr float kCombinedFillerThresh = 0.60f;
-    static constexpr float kUhSoloThresh = 0.48f;   // sustained "uh" threshold (2 steps)
-    static constexpr float kUmSoloThresh = 0.68f;   // sustained "um" threshold (2 steps)
-    static constexpr float kUhInstantThresh = 0.78f; // single-step crisp "uh" threshold
-    static constexpr float kUmInstantThresh = 0.86f; // single-step crisp "um" (rejects quick "and")
+    static constexpr float kCombinedFillerThresh = 0.74f;
+    static constexpr float kUhSoloThresh = 0.65f;   // sustained "uh" threshold (2 steps)
+    static constexpr float kUmSoloThresh = 0.72f;   // sustained "um" threshold (2 steps)
+    static constexpr float kFillerSpeechMargin = 0.25f;  // combinedFiller - probs[speech]
+    static constexpr float kUhInstantThresh = 0.93f; // single-step isolated "uh" threshold
+    static constexpr float kUmInstantThresh = 0.95f; // single-step isolated "um" threshold
+    static constexpr float kInstantMaxSpeechProb = 0.06f;
+    static constexpr uint8_t kFillerCooldownSteps = 5;  // ~1.20s dedup cooldown
     static constexpr float kSilenceThresh = 0.60f;
     static constexpr float kPauseAlertSec = 2.0f;
     static constexpr float kEarlyWarnThresh = 0.55f;
@@ -58,7 +61,8 @@ public:
         float preFillerProb,
         bool hasPreFillerHead,
         float stepSec,
-        bool observationMode = false
+        bool observationMode = false,
+        bool suppressFillerEvent = false
     );
 
     void printReport(const CoachSnapshot& snap) const;

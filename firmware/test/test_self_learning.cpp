@@ -541,6 +541,144 @@ void testCustomFillerEnrollmentDetectionAndPersistence() {
     assert(reloaded.activeCount() == 0);
 }
 
+void makeTwoSyllableStopWord(
+    float out[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
+    size_t startFrame,
+    size_t syl1Len,
+    size_t stopDipLen,
+    size_t syl2Len,
+    float phaseShift = 0.0f
+) {
+    memset(out, 0, sizeof(float) * AudioConfig::FEATURE_FRAME_COUNT * AudioConfig::MFCC_COUNT);
+    for (size_t t = 0; t < AudioConfig::FEATURE_FRAME_COUNT; t++) {
+        out[t][0] = -12.0f;
+        for (size_t c = 1; c < AudioConfig::MFCC_COUNT; c++) {
+            out[t][c] = 0.05f * sinf(static_cast<float>(t + c));
+        }
+    }
+    const size_t total = syl1Len + stopDipLen + syl2Len;
+    for (size_t k = 0; k < total && (startFrame + k) < AudioConfig::FEATURE_FRAME_COUNT; k++) {
+        const size_t t = startFrame + k;
+        const float u = static_cast<float>(k) / static_cast<float>(total - 1);
+        if (k < syl1Len) {
+            const float u1 = static_cast<float>(k) / static_cast<float>(syl1Len);
+            out[t][0] = 2.0f + 4.0f * sinf(3.14159f * u1);  // "ma-"
+        } else if (k < syl1Len + stopDipLen) {
+            out[t][0] = -11.0f;  // voiceless stop closure "/t/"
+        } else {
+            const float u2 = static_cast<float>(k - syl1Len - stopDipLen) / static_cast<float>(syl2Len);
+            out[t][0] = 2.5f + 4.5f * sinf(3.14159f * u2);  // "-lab"
+        }
+        for (size_t c = 1; c < AudioConfig::MFCC_COUNT; c++) {
+            const float cf = static_cast<float>(c);
+            out[t][c] = 3.0f * sinf(1.4f * u * 6.28318f + cf * 0.65f + phaseShift) +
+                        1.8f * cosf(2.6f * u * 6.28318f - cf * 0.45f);
+        }
+    }
+}
+
+void testMultiSyllableStopWordAndSpeechCoachFalseAlarmGates() {
+    // 1. Multi-syllable word with a 4-frame mid-word stop consonant dip ("ma-t-lab")
+    Preferences::clearAll();
+    CustomFillerDetector det;
+    det.begin("user1");
+    assert(det.startEnrollment("matlab"));
+
+    float matlabWin[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT];
+    float negWin[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT];
+
+    for (size_t w = 0; w < CustomFillerDetector::kWarmupSteps; w++) {
+        makeTwoSyllableStopWord(matlabWin, 10, 8, 3, 9);
+        assert(!det.feedEnrollmentStep(matlabWin, true));
+    }
+    for (size_t rep = 0; rep < CustomFillerDetector::kEnrollPosTarget; rep++) {
+        for (size_t gap = 0; gap < CustomFillerDetector::kPosMinSpacingSteps; gap++) {
+            makeTwoSyllableStopWord(
+                matlabWin,
+                10 + (rep % 3),
+                7 + (rep % 2),
+                3 + (rep % 2),  // 3..4 frame voiceless stop dip
+                9 + (rep % 2),
+                0.04f * static_cast<float>(rep)
+            );
+            assert(!det.feedEnrollmentStep(matlabWin, true));
+        }
+    }
+    assert(!det.enrollStatus().positivePhase);
+
+    for (size_t w = 0; w < CustomFillerDetector::kWarmupSteps; w++) {
+        makeSyntheticWordWindow(negWin, 8, 28, 3.9f, 0.5f);
+        assert(!det.feedEnrollmentStep(negWin, true));
+    }
+    bool enrolled = false;
+    for (size_t rep = 0; rep < CustomFillerDetector::kEnrollNegTarget && !enrolled; rep++) {
+        for (size_t gap = 0; gap < CustomFillerDetector::kNegMinSpacingSteps && !enrolled; gap++) {
+            makeSyntheticWordWindow(negWin, 6 + rep, 26, 3.6f + 0.35f * static_cast<float>(rep), 0.7f, 0.9f * static_cast<float>(rep));
+            enrolled = det.feedEnrollmentStep(negWin, true);
+        }
+    }
+    assert(enrolled);
+    const CustomFillerSlotInfo info = det.slotInfo(0);
+    assert(strcmp(info.word, "matlab") == 0);
+    assert(info.threshold >= CustomFillerDetector::kMinThreshold);
+
+    for (size_t k = 0; k < CustomFillerDetector::kCooldownSteps; k++) {
+        det.detect(negWin, false);
+    }
+
+    // Slightly slower "ma-t-lab" must still be detected cleanly
+    makeTwoSyllableStopWord(matlabWin, 18, 9, 4, 11, 0.06f);
+    const CustomDetectResult pos = det.detect(matlabWin, true);
+    assert(pos.detected);
+    assert(strcmp(pos.word, "matlab") == 0);
+
+    // Normal unrelated speech must NOT trigger "matlab"
+    for (size_t k = 0; k < CustomFillerDetector::kCooldownSteps; k++) {
+        det.detect(negWin, false);
+    }
+    makeSyntheticWordWindow(negWin, 16, 24, 4.2f, 0.4f, 1.7f);
+    assert(!det.detect(negWin, true).detected);
+
+    // 2. SpeechCoach must reject single-frame transient blips and low-margin uh/um frames
+    SpeechCoach coach;
+    coach.reset();
+    float dummy[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT] = {};
+    const float speech[4] = {0.02f, 0.92f, 0.03f, 0.03f};
+    const float lowMarginUh[4] = {0.02f, 0.42f, 0.52f, 0.04f};
+    const float singleBlipUh[4] = {0.02f, 0.14f, 0.80f, 0.04f};
+    const float sustainedUh[4] = {0.02f, 0.12f, 0.82f, 0.04f};
+
+    // Low-margin uh frames repeated must NOT fire filler events
+    for (int i = 0; i < 4; i++) {
+        const CoachSnapshot s = coach.update(dummy, lowMarginUh, 0.1f, true, 0.24f, false);
+        assert(!s.newFillerEvent);
+        assert(s.labelIdx == 1);
+    }
+
+    // Single-step 80% uh blip followed by speech must NOT fire filler event
+    const CoachSnapshot blip = coach.update(dummy, singleBlipUh, 0.1f, true, 0.24f, false);
+    assert(!blip.newFillerEvent);
+    const CoachSnapshot back = coach.update(dummy, speech, 0.1f, true, 0.24f, false);
+    assert(!back.newFillerEvent);
+
+    // Two consecutive confident uh frames MUST fire exactly 1 uh event
+    const CoachSnapshot s1 = coach.update(dummy, sustainedUh, 0.1f, true, 0.24f, false);
+    assert(!s1.newFillerEvent);
+    const CoachSnapshot s2 = coach.update(dummy, sustainedUh, 0.1f, true, 0.24f, false);
+    assert(s2.newFillerEvent);
+    assert(s2.labelIdx == 2);
+    assert(s2.uhEvents60s == 1);
+
+    // Custom-word suppression must prevent CNN uh/um firing on that frame and trailing step
+    coach.reset();
+    const CoachSnapshot sup1 = coach.update(dummy, sustainedUh, 0.1f, true, 0.24f, false, true);
+    assert(!sup1.newFillerEvent);
+    const CoachSnapshot sup2 = coach.update(dummy, sustainedUh, 0.1f, true, 0.24f, false, false);
+    assert(!sup2.newFillerEvent);
+    const CoachSnapshot sup3 = coach.update(dummy, sustainedUh, 0.1f, true, 0.24f, false, false);
+    assert(!sup3.newFillerEvent);  // still inside custom-word cooldown
+}
+
 }  // namespace
 
 int main() {
@@ -552,6 +690,7 @@ int main() {
     testOutcomeMatcherCausalityDedupAndSafeguards();
     testObservationModeSuppressesCues();
     testCustomFillerEnrollmentDetectionAndPersistence();
+    testMultiSyllableStopWordAndSpeechCoachFalseAlarmGates();
     std::printf("ALL SELF-LEARNING UNIT TESTS PASSED\n");
     return 0;
 }

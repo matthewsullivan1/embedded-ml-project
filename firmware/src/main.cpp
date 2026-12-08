@@ -501,21 +501,21 @@ static void inferenceTask(void* /*param*/) {
                                                ? personalPredictor.predict(embedding, rawPreFiller)
                                                : rawPreFiller;
 
+                // Scan enrolled custom filler words (e.g. "ani", "matlab") on ALL voiced
+                // windows BEFORE SpeechCoach so custom fillers override false CNN uh/um hits.
+                const bool voicedWindow = (finalProbs[0] < 0.45f);
+                const CustomDetectResult cw = customFiller.detect(inferenceInput, voicedWindow);
+
                 g_lastSnap = speechCoach.update(
                     inferenceInput,
                     finalProbs,
                     personalRisk,
                     modelRunner.hasPreFillerHead(),
                     stepSec,
-                    g_observationMode
+                    g_observationMode,
+                    cw.detected
                 );
                 g_hasSnap = true;
-
-                // Scan enrolled custom filler words (e.g. "ani", "like") via Subsequence DTW (< 1 ms/word)
-                const CustomDetectResult cw = customFiller.detect(
-                    inferenceInput,
-                    g_lastSnap.isVoiced && !g_lastSnap.ongoingFiller
-                );
 
                 // Record candidate events for post-session user correction
                 uint32_t recordedEventId = 0;

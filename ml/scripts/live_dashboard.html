@@ -516,6 +516,7 @@ function cwRenderList(){
       <div><div class="cw-word">${esc(w.word)}</div><div class="cw-meta">${w.enabled?'Tracking live':'Paused'} · hits:${w.hits||0} · thr:${Number(w.thr||0).toFixed(2)}</div></div>
       <div class="btns">
         <button type="button" class="sl-btn sm${w.enabled?' on':''}" data-cw-toggle="${w.slot}" data-cw-en="${w.enabled?0:1}">${w.enabled?'On':'Off'}</button>
+        <button type="button" class="sl-btn sm" data-cw-missed="${w.slot}" title="Loosen threshold if this word was missed">Missed</button>
         <button type="button" class="sl-btn sm" data-cw-fp="${w.slot}" title="Tighten threshold if this word triggered falsely">False alarm</button>
         <button type="button" class="sl-btn sm danger" data-cw-del="${w.slot}">Remove</button>
       </div>
@@ -615,6 +616,11 @@ document.addEventListener('click', ev => {
     cwPost({action:'delete', slot}).catch(()=>{});
     slAddLog(`Removed custom word in slot ${slot}.`);
     toast('Custom word removed');
+  }else if(t.dataset.cwMissed !== undefined){
+    const slot = Number(t.dataset.cwMissed);
+    cwPost({action:'missed', slot}).catch(()=>{});
+    slAddLog(`Loosened custom word slot ${slot} threshold (+5% more sensitive).`);
+    toast('Made custom word more sensitive');
   }else if(t.dataset.cwFp !== undefined){
     const slot = Number(t.dataset.cwFp);
     cwPost({action:'fp', slot}).catch(()=>{});

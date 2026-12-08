@@ -259,6 +259,7 @@ bool CustomFillerDetector::startEnrollment(const char* word, int requestedSlot) 
     stepsSinceLastCapture_ = kPosMinSpacingSteps;
     posCaptured_ = 0;
     negCaptured_ = 0;
+    enrollPosRefDist_ = 0.0f;
     memset(posBuffer_, 0, sizeof(posBuffer_));
     memset(negDistances_, 0, sizeof(negDistances_));
 
@@ -365,30 +366,40 @@ bool CustomFillerDetector::extractNormalizedTemplate(
         return false;
     }
 
-    const float thresh = minC0 + 0.35f * (maxC0 - minC0);
+    // Use 28% energy threshold and bridge internal voiceless consonant closures (up to 5 frames
+    // ~100 ms, e.g. /t/ in "matlab") so multi-syllable words stay intact instead of splitting.
+    const float thresh = minC0 + 0.28f * (maxC0 - minC0);
     size_t start = peakIdx;
-    size_t lowRun = 0;
+    size_t end = peakIdx;
+
     while (start > 0) {
-        if (features[start - 1][0] >= thresh) {
-            start--;
-            lowRun = 0;
-        } else if (lowRun < 1 && start >= 2 && features[start - 2][0] >= thresh) {
-            start--;
-            lowRun++;
+        size_t jump = 0;
+        const size_t maxLook = (start < kMaxConsonantDipFrames) ? start : kMaxConsonantDipFrames;
+        for (size_t k = 1; k <= maxLook; k++) {
+            if (features[start - k][0] >= thresh) {
+                jump = k;
+                break;
+            }
+        }
+        if (jump > 0 && (end - (start - jump) + 1) <= kMaxActiveFrames) {
+            start -= jump;
         } else {
             break;
         }
     }
 
-    size_t end = peakIdx;
-    lowRun = 0;
     while (end + 1 < kT) {
-        if (features[end + 1][0] >= thresh) {
-            end++;
-            lowRun = 0;
-        } else if (lowRun < 1 && end + 2 < kT && features[end + 2][0] >= thresh) {
-            end++;
-            lowRun++;
+        size_t jump = 0;
+        const size_t rem = (kT - 1) - end;
+        const size_t maxLook = (rem < kMaxConsonantDipFrames) ? rem : kMaxConsonantDipFrames;
+        for (size_t k = 1; k <= maxLook; k++) {
+            if (features[end + k][0] >= thresh) {
+                jump = k;
+                break;
+            }
+        }
+        if (jump > 0 && ((end + jump) - start + 1) <= kMaxActiveFrames) {
+            end += jump;
         } else {
             break;
         }
@@ -441,32 +452,54 @@ float CustomFillerDetector::subsequenceDtwDistance(
 ) {
     constexpr size_t kM = kTemplateFrames;
     constexpr size_t kN = AudioConfig::FEATURE_FRAME_COUNT;
+    constexpr float kInf = 1e9f;
+    constexpr float kWarpPenalty = 0.015f;
 
-    float prev[kN];
+    // Slope-constrained [0.5, 2.0] Subsequence DTW (Itakura-style step pattern):
+    //   (i-1, j-1): 1:1 speech rate
+    //   (i-1, j-2): 0.5x speech rate (2 live frames per template frame)
+    //   (i-2, j-1): 2.0x speech rate (2 template frames per live frame, paying both distances)
+    // This guarantees a 16-frame template spans 9..31 live frames (180..620 ms) and cannot
+    // collapse onto 2-3 vowel frames during normal speech or negative calibration.
+    float prev2[kN];
+    float prev1[kN];
     float curr[kN];
+    float dPrev[kN];
+    float dCurr[kN];
 
-    // Row 0: match can start at any frame j in the live window (subsequence DTW)
     for (size_t j = 0; j < kN; j++) {
-        prev[j] = frameCosineDist(tmpl[0], window[j]);
+        dPrev[j] = frameCosineDist(tmpl[0], window[j]);
+        prev1[j] = dPrev[j];
+        prev2[j] = kInf;
     }
 
     for (size_t i = 1; i < kM; i++) {
-        curr[0] = prev[0] + frameCosineDist(tmpl[i], window[0]);
-        for (size_t j = 1; j < kN; j++) {
-            const float d = frameCosineDist(tmpl[i], window[j]);
-            float bestPrev = prev[j - 1];
-            if (prev[j] < bestPrev) bestPrev = prev[j];
-            if (curr[j - 1] < bestPrev) bestPrev = curr[j - 1];
-            curr[j] = d + bestPrev;
+        for (size_t j = 0; j < kN; j++) {
+            dCurr[j] = frameCosineDist(tmpl[i], window[j]);
         }
-        memcpy(prev, curr, sizeof(prev));
+        curr[0] = kInf;
+        for (size_t j = 1; j < kN; j++) {
+            float best = prev1[j - 1] + dCurr[j];
+            if (j >= 2) {
+                const float slow = prev1[j - 2] + 0.5f * (dCurr[j - 1] + dCurr[j]) + kWarpPenalty;
+                if (slow < best) best = slow;
+            }
+            if (i >= 2) {
+                const float fast = prev2[j - 1] + dPrev[j] + dCurr[j] + kWarpPenalty;
+                if (fast < best) best = fast;
+            }
+            curr[j] = best;
+        }
+        memcpy(prev2, prev1, sizeof(prev1));
+        memcpy(prev1, curr, sizeof(curr));
+        memcpy(dPrev, dCurr, sizeof(dCurr));
     }
 
     const size_t startJ = (minEndFrame < kN) ? minEndFrame : 0;
-    float bestEnd = prev[startJ];
+    float bestEnd = prev1[startJ];
     for (size_t j = startJ + 1; j < kN; j++) {
-        if (prev[j] < bestEnd) {
-            bestEnd = prev[j];
+        if (prev1[j] < bestEnd) {
+            bestEnd = prev1[j];
         }
     }
     return bestEnd / static_cast<float>(kM);
@@ -525,12 +558,20 @@ bool CustomFillerDetector::feedEnrollmentStep(
             if (stepsSinceLastCapture_ >= kNegMinSpacingSteps && negCaptured_ < kEnrollNegTarget) {
                 int8_t liveWin[AudioConfig::FEATURE_FRAME_COUNT][kNumCepstra];
                 normalizeWindow(features, liveWin);
-                float bestDist = 1e9f;
-                for (size_t p = 0; p < posCaptured_; p++) {
-                    const float d = subsequenceDtwDistance(posBuffer_[p], liveWin, 16);
-                    if (d < bestDist) bestDist = d;
+                // Score negative speech using the exact same top-2 blended score over the
+                // selected kTemplatesPerWord templates that live detect() uses.
+                float minD = 1e9f;
+                float secondD = 1e9f;
+                for (size_t p = 0; p < kTemplatesPerWord; p++) {
+                    const float d = subsequenceDtwDistance(posBuffer_[p], liveWin, 22);
+                    if (d < minD) {
+                        secondD = minD;
+                        minD = d;
+                    } else if (d < secondD) {
+                        secondD = d;
+                    }
                 }
-                negDistances_[negCaptured_] = bestDist;
+                negDistances_[negCaptured_] = 0.65f * minD + 0.35f * secondD;
                 negCaptured_++;
                 stepsSinceLastCapture_ = 0;
                 announceEnrollProgress();
@@ -549,6 +590,32 @@ bool CustomFillerDetector::feedEnrollmentStep(
 
     if (phaseComplete) {
         if (positivePhase_) {
+            // Select the 4 most mutually-consistent positive templates before Phase 2 so
+            // negative-speech calibration scores against the exact final template set.
+            float avgPairDist[kEnrollPosTarget] = {};
+            for (size_t i = 0; i < kEnrollPosTarget; i++) {
+                float sum = 0.0f;
+                for (size_t j = 0; j < kEnrollPosTarget; j++) {
+                    if (i != j) sum += templatePairDistance(posBuffer_[i], posBuffer_[j]);
+                }
+                avgPairDist[i] = sum / static_cast<float>(kEnrollPosTarget - 1);
+            }
+
+            size_t order[kEnrollPosTarget];
+            for (size_t i = 0; i < kEnrollPosTarget; i++) order[i] = i;
+            std::sort(order, order + kEnrollPosTarget, [&](size_t a, size_t b) {
+                return avgPairDist[a] < avgPairDist[b];
+            });
+
+            int8_t kept[kTemplatesPerWord][kTemplateFrames][kNumCepstra];
+            for (size_t k = 0; k < kTemplatesPerWord; k++) {
+                memcpy(kept[k], posBuffer_[order[k]], sizeof(kept[k]));
+            }
+            for (size_t k = 0; k < kTemplatesPerWord; k++) {
+                memcpy(posBuffer_[k], kept[k], sizeof(kept[k]));
+            }
+            enrollPosRefDist_ = avgPairDist[order[1]];
+
             positivePhase_ = false;
             enrollElapsedSteps_ = 0;
             stepsSinceLastCapture_ = kNegMinSpacingSteps;
@@ -556,34 +623,19 @@ bool CustomFillerDetector::feedEnrollmentStep(
             return false;
         }
 
-        // Both phases finished: pick the 4 most mutually-consistent positive templates
-        float avgPairDist[kEnrollPosTarget] = {};
-        for (size_t i = 0; i < kEnrollPosTarget; i++) {
-            float sum = 0.0f;
-            for (size_t j = 0; j < kEnrollPosTarget; j++) {
-                if (i != j) sum += templatePairDistance(posBuffer_[i], posBuffer_[j]);
-            }
-            avgPairDist[i] = sum / static_cast<float>(kEnrollPosTarget - 1);
-        }
-
-        size_t order[kEnrollPosTarget];
-        for (size_t i = 0; i < kEnrollPosTarget; i++) order[i] = i;
-        std::sort(order, order + kEnrollPosTarget, [&](size_t a, size_t b) {
-            return avgPairDist[a] < avgPairDist[b];
-        });
-
-        // Estimate intra-word positive distance and negative speech margin
-        float posRefDist = avgPairDist[order[1]];
+        // Phase 2 finished: calibrate threshold between intra-word and negative-speech scores
+        const float posRefDist = enrollPosRefDist_;
         float sortedNeg[kEnrollNegTarget];
         memcpy(sortedNeg, negDistances_, sizeof(sortedNeg));
         std::sort(sortedNeg, sortedNeg + kEnrollNegTarget);
-        const float negLowDist = sortedNeg[1];  // ~25th percentile negative distance
+        const float negLowDist = sortedNeg[1];  // ~25th percentile negative score
 
         float threshold = kDefaultThreshold;
         if (negLowDist > posRefDist + 0.04f) {
-            threshold = posRefDist + 0.42f * (negLowDist - posRefDist);
+            threshold = posRefDist + 0.45f * (negLowDist - posRefDist);
         } else {
-            threshold = fminf(negLowDist * 0.90f, posRefDist * 1.15f);
+            // Keep threshold near the midpoint rather than collapsing below intra-word distance
+            threshold = 0.5f * (posRefDist + negLowDist);
         }
         threshold = clampf(threshold, kMinThreshold, kMaxThreshold);
 
@@ -595,7 +647,7 @@ bool CustomFillerDetector::feedEnrollmentStep(
         slot.threshold = threshold;
         slot.templateCount = kTemplatesPerWord;
         for (size_t k = 0; k < kTemplatesPerWord; k++) {
-            memcpy(slot.templates[k], posBuffer_[order[k]], sizeof(slot.templates[k]));
+            memcpy(slot.templates[k], posBuffer_[k], sizeof(slot.templates[k]));
         }
 
         cooldowns_[enrollSlot_] = kCooldownSteps;

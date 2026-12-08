@@ -55,9 +55,10 @@ public:
     static constexpr float kMinEnergyRange = 3.5f;
     static constexpr size_t kMinActiveFrames = 6;
     static constexpr size_t kMaxActiveFrames = 44;
-    static constexpr float kMinThreshold = 0.08f;
+    static constexpr size_t kMaxConsonantDipFrames = 5;  // bridge stop closures (e.g. /t/ in "matlab")
+    static constexpr float kMinThreshold = 0.15f;
     static constexpr float kMaxThreshold = 0.65f;
-    static constexpr float kDefaultThreshold = 0.30f;
+    static constexpr float kDefaultThreshold = 0.28f;
 
     bool begin(const char* profileId = "user1");
     bool switchProfile(const char* profileId);
@@ -161,6 +162,7 @@ private:
     size_t negCaptured_ = 0;
     int8_t posBuffer_[kEnrollPosTarget][kTemplateFrames][kNumCepstra] = {};
     float negDistances_[kEnrollNegTarget] = {};
+    float enrollPosRefDist_ = 0.0f;
 
     static bool sanitizeWord(const char* raw, char out[16]);
     void buildSlotKey(size_t slot, char outKey[16]) const;
