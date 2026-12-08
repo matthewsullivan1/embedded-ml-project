@@ -223,6 +223,7 @@ details.card.confidence-details{padding:16px 18px}
 <div class="row v"><span>ESP32 WebSocket</span><input id="ep" class="inp" spellcheck="false"><div class="btns"><button class="gbtn" id="bCon">Connect</button><button class="gbtn" id="bDis">Disconnect</button></div></div>
 </div></details></div>
 <div class="rs">
+<div class="card" id="visionCard"><h2>Presentation view <span class="mono" id="visionStatus">Not connected</span></h2><p id="visionState" class="big" style="font-size:24px">Waiting for camera board</p><p class="note" id="visionDetail">Your speech coach works independently while vision is unavailable.</p><div class="row"><span class="lb">Combined guidance</span><span class="mono" id="fusionMode">Observing</span></div><p id="fusionCue" role="status" aria-live="polite">No combined cue</p><details><summary>Recent combined cues</summary><ol id="fusionHistory"><li class="note">No cues yet.</li></ol></details></div>
 <div class="card"><h2>Current session</h2><div class="mg"><div><span class="lb">Time</span><span class="big" id="mT">00:00</span></div><div><span class="lb">Fillers</span><span class="big" id="mF">0</span></div><div><span class="lb">Rate</span><span class="big" id="mR">0.0<small style="font-size:12px;color:var(--mute)"> / min</small></span></div><div><span class="lb">Visual pops</span><span class="big" id="mH">0</span></div></div><p class="note" id="sessionState">No session started yet.</p></div>
 <div class="card"><h2>Detected patterns</h2><div id="pats"></div></div>
 <div class="card"><h2>Speaking pace <span class="mono" id="bV"></span></h2><div class="mg"><div><span class="lb">Current · syll/s</span><span class="big" id="cV" style="font-size:28px">—</span></div><div><span class="lb">Baseline</span><span class="big" id="bV2" style="font-size:28px">—</span></div></div><div class="cmp" hidden><i id="cF"></i><s id="cM"></s></div><p class="note" id="cN">Baseline not in USB telemetry.</p></div>
@@ -280,6 +281,7 @@ const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:
 profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
 live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0},prompt:DP,target:0}};
 let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
+let fusionTelemetry=null,lastFusionAt=0,lastFusionHistory='';
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
 const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
 const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};
@@ -347,6 +349,32 @@ function settledStatus(slot,next,now,dwell=2500){
  return slot.value;
 }
 function clearSpeechStatus(){for(const slot of Object.values(displayState)){slot.value='Unavailable';slot.candidate=null;slot.lastSeen=0;slot.valueAt=0;slot.samples=0}}
+function renderFusion(){
+ const f=Date.now()-lastFusionAt<3000?fusionTelemetry:null;
+ const status=f?.vision_status||'disconnected';
+ const statuses={ready:'On-device model',model_missing:'Model needed',camera_error:'Camera unavailable',model_error:'Model error',disconnected:'Not connected'};
+ const names={front_facing:'Facing forward · arms relaxed',arms_crossed:'Arms crossed',turned_away:'Turned away',unknown:'View uncertain'};
+ $('#visionStatus').textContent=statuses[status]||'Unavailable';
+ $('#visionState').textContent=status==='ready'?(names[f.vision_state]||'View uncertain'):status==='model_missing'?'Camera connected · collect training examples':'Waiting for camera observations';
+ $('#visionDetail').textContent=status==='ready'?`${Number.isFinite(f.vision_confidence)?Math.round(f.vision_confidence*100)+'% confidence':'Confidence unavailable'} · ${Number.isFinite(f.inference_ms)?f.inference_ms+' ms inference':'Timing unavailable'}`:'Speech feedback remains available independently.';
+ const enabled=f&&f.audio_ready&&!f.observation_mode&&state.live.running;
+ $('#fusionMode').textContent=!state.live.running?'Session paused':f?.observation_mode?'Observation mode':'Live guidance';
+ $('#fusionCue').textContent=enabled&&f.cue?f.message:'No combined cue';
+ // Reuse the existing primary cue card so visual and audio cues do not compete.
+ if(enabled&&f.cue){$('#feedbackLabel').textContent=f.cue==='face_audience'?'Face your audience':'Relax your arms';$('#feedbackCard').dataset.tone='moderate'}
+ else{
+  const band=state.connected?displayState.trend.value:'Unavailable';
+  $('#feedbackLabel').textContent=band==='Elevated'?'Gentle cue':band==='Moderate'?'Subtle cue':'No cue';
+  $('#feedbackCard').dataset.tone={Low:'low',Moderate:'moderate',Elevated:'elevated'}[band]||'unavailable';
+ }
+ const entries=Array.isArray(f?.events)?f.events:[];
+ const key=JSON.stringify(entries);
+ if(key!==lastFusionHistory){
+  lastFusionHistory=key;const list=$('#fusionHistory');list.replaceChildren();
+  if(!entries.length){const li=document.createElement('li');li.className='note';li.textContent='No cues yet.';list.append(li)}
+  for(const item of [...entries].reverse()){const li=document.createElement('li');li.textContent=item.cue==='face_audience'?'Speaking while turned away: face the audience.':'Open-posture exercise: relax your arms.';list.append(li)}
+ }
+}
 function renderTelemetry(){
  const d=state.connected&&calibrationState!=='progress'?deviceTelemetry:null;
  const score=(value,max)=>Number.isFinite(value)?Math.round(Math.max(0,Math.min(max,value))):null;
@@ -377,6 +405,7 @@ function renderTelemetry(){
    bar.firstElementChild.style.width=(value===null?0:value)+'%';
    if(value===null)bar.removeAttribute('aria-valuenow');else bar.setAttribute('aria-valuenow',String(value));
  });
+ renderFusion();
 }
 function renderPractice(){$('#pg').innerHTML=EX.map((e,i)=>`<div class="card ex t${i%6} ${i?'':'rec'}"><span class="ib"><svg class="i" viewBox="0 0 24 24">${e[4]}</svg></span><h2>${e[0]}</h2><div class="meta"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${e[1]}${i?'':' · Recommended'}</div><p>${e[2]}</p><footer><button class="gbtn" data-ex="${i}">Use prompt</button></footer></div>`).join('')}
 function addInf(e,c){inf.unshift({t:fmt(state.live.elapsed),e,c:c||'—'});inf=inf.slice(0,8)}
@@ -650,10 +679,20 @@ function deviceDisconnected(){
   if (state.live.running) { state.live.running = false; clearInterval(tH); addInf('ESP32 disconnected'); }
   E.clear(); lastShellKey=''; renderShell(); if(state.route==='live')renderLive(); renderTelemetry(); if (state.route === 'voice') renderVoice();
 }
-setInterval(() => { const disconnectMs = cwEnrolling ? 60000 : (calibrationState==='progress'?60000:4000); if (state.connected && Date.now() - lastDeviceReading > disconnectMs) deviceDisconnected(); }, 1000);
+setInterval(() => { const disconnectMs = cwEnrolling ? 60000 : (calibrationState==='progress'?60000:4000); if (state.connected && Date.now() - lastDeviceReading > disconnectMs) deviceDisconnected(); if(Date.now()-lastFusionAt>=3000)renderFusion(); }, 1000);
 liveEvents.onmessage = event => {
   let d;
   try { d = JSON.parse(event.data); } catch { return; }
+  if(d.type==='fusion'){
+    fusionTelemetry=d;lastFusionAt=Date.now();renderFusion();
+    // When a combined cue expires, restore the audio-only card without
+    // treating repeated fusion snapshots as new acoustic measurements.
+    if(!d.cue||d.observation_mode||!state.live.running){
+      const band=displayState.trend.value;
+      $('#feedbackLabel').textContent=band==='Elevated'?'Gentle cue':band==='Moderate'?'Subtle cue':'No cue';
+    }
+    return;
+  }
   if(d.type==='cal'&&typeof d.prompt==='string'){
     lastDeviceReading=Date.now();state.connected=true;clearTimeout(calTimer);calibrationState='progress';
     calibrationMessage=`Step ${d.step}/${d.total}: ${d.prompt}${Number.isFinite(d.captured)&&Number.isFinite(d.needed)?` (${d.captured}/${d.needed} captured)`:''}`;

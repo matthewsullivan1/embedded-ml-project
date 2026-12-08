@@ -1,0 +1,65 @@
+import io
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from live_dashboard import CoachHub, SerialHub, parse_json_line
+from capture_vision import capture_frame
+
+
+class FakeReader:
+    def __init__(self, port, baud, **kwargs):
+        self.port = port
+        self.kwargs = kwargs
+        self.commands = []
+
+    def send_command(self, value):
+        self.commands.append(value)
+
+    def send_correction(self, event_id, correct_class):
+        self.commands.append((event_id, correct_class))
+
+    def send_custom_word(self, value):
+        self.commands.append(value)
+
+    def close(self):
+        pass
+
+
+def test_commands_always_target_audio():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        hub = CoachHub("audio", "vision")
+        try:
+            hub.send_command("r")
+            hub.send_correction(5, 1)
+            hub.send_custom_word({"cw_action": "list"})
+            assert hub.audio.commands == ["r", (5, 1), {"cw_action": "list"}]
+            assert hub.vision.commands == []
+            hub._vision_packet({"type": "vision"})
+            assert not hub.engine.snapshot()["audio_ready"]
+        finally:
+            hub.close()
+
+
+def test_json_parser_only_accepts_objects():
+    assert parse_json_line('@JSON [1,2]') is None
+    assert parse_json_line('@JSON null') is None
+    assert parse_json_line('@JSON {broken') is None
+    assert parse_json_line('debug @JSON {"type":"vision"}') == {"type": "vision"}
+
+
+def test_camera_frame_bytes_survive_newlines_and_serial_status():
+    pixels = bytes(range(256)) * 36
+
+    class Port(io.BytesIO):
+        def reset_input_buffer(self):
+            pass
+
+        def write(self, value):
+            assert value == b"j"
+
+    stream = Port(b'@JSON {"type":"vision"}\n@FRAME 9216 96 96\n' + pixels + b'\n')
+    image = capture_frame(stream)
+    assert image.mode == "L" and image.size == (96, 96)
+    assert image.tobytes() == pixels

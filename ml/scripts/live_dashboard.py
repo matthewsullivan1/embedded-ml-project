@@ -10,11 +10,12 @@ from typing import cast
 from urllib.parse import parse_qs, urlparse
 
 import serial
+from coach_fusion import CoachFusion
 
 
 def find_default_port() -> str | None:
     matches = sorted(glob.glob("/dev/cu.usbmodem*") + glob.glob("/dev/ttyACM*"))
-    return matches[0] if matches else None
+    return matches[0] if len(matches) == 1 else None
 
 
 def parse_json_line(line: str) -> dict | None:
@@ -23,13 +24,18 @@ def parse_json_line(line: str) -> dict | None:
     if idx == -1:
         return None
     try:
-        return json.loads(line[idx + len(prefix) :].strip())
+        payload = json.loads(line[idx + len(prefix) :].strip())
+        return payload if isinstance(payload, dict) else None
     except json.JSONDecodeError:
         return None
 
 
 class SerialHub:
-    def __init__(self, port: str | None, baud: int = 115200):
+    def __init__(self, port: str | None, baud: int = 115200, *, role="audio",
+                 on_payload=None, on_disconnect=None):
+        self.role = role
+        self.on_payload = on_payload
+        self.on_disconnect = on_disconnect
         self.requested_port = port
         self.port = port or find_default_port()
         self.baud = baud
@@ -47,24 +53,30 @@ class SerialHub:
         if not target:
             return False
         try:
-            ser = serial.Serial(target, self.baud, timeout=0.5)
+            ser = serial.Serial(target, self.baud, timeout=0.5, exclusive=True)
             with self.lock:
+                if not self.running:
+                    ser.close()
+                    return False
                 self.ser = ser
                 self.port = target
-            print(f"Connected to ESP32-S3 on {target}", flush=True)
-            self.send_command("w")
+            print(f"Connected to {self.role} ESP32-S3 on {target}", flush=True)
+            if self.role == "audio":
+                self.send_command("w")
             return True
         except serial.SerialException:
             return False
 
     def _reader_loop(self):
         while self.running:
-            if self.ser is None:
+            with self.lock:
+                reader = self.ser
+            if reader is None:
                 if not self._try_connect():
                     time.sleep(1.2)
                 continue
             try:
-                raw = self.ser.readline().decode("utf-8", errors="replace")
+                raw = reader.readline().decode("utf-8", errors="replace")
             except (serial.SerialException, OSError):
                 with self.lock:
                     try:
@@ -73,12 +85,16 @@ class SerialHub:
                     except Exception:
                         pass
                     self.ser = None
+                if self.on_disconnect:
+                    self.on_disconnect()
                 time.sleep(1.0)
                 continue
             if not raw:
                 continue
             payload = parse_json_line(raw)
             if payload is None:
+                continue
+            if (payload.get("type") == "vision") != (self.role == "vision"):
                 continue
             msg = f"data: {json.dumps(payload)}\n\n".encode("utf-8")
             with self.lock:
@@ -89,6 +105,8 @@ class SerialHub:
                         q.put_nowait(msg)
                     except queue.Full:
                         pass
+            if self.on_payload:
+                self.on_payload(payload)
 
     def subscribe(self) -> queue.Queue:
         q: queue.Queue = queue.Queue(maxsize=64)
@@ -109,6 +127,8 @@ class SerialHub:
                 self.clients.remove(q)
 
     def send_command(self, ch: str) -> None:
+        if self.role != "audio":
+            return
         if ch in {"1", "2", "3", "c", "k", "p", "r", "s", "x", "o", "b", "f", "w"}:
             with self.lock:
                 if self.ser is not None:
@@ -118,6 +138,8 @@ class SerialHub:
                         pass
 
     def send_correction(self, event_id: int, correct_class: int) -> None:
+        if self.role != "audio":
+            return
         line = json.dumps({"event_id": int(event_id), "correct_class": int(correct_class)}) + "\n"
         with self.lock:
             if self.ser is not None:
@@ -127,6 +149,8 @@ class SerialHub:
                     pass
 
     def send_custom_word(self, payload: dict) -> None:
+        if self.role != "audio":
+            return
         line = json.dumps(payload) + "\n"
         with self.lock:
             if self.ser is not None:
@@ -137,13 +161,103 @@ class SerialHub:
 
     def close(self) -> None:
         self.running = False
+        self.thread.join(timeout=1.5)
         with self.lock:
             if self.ser is not None:
                 self.ser.close()
                 self.ser = None
 
 
-def make_handler(hub: SerialHub):
+class CoachHub:
+    """Two independent readers, one SSE stream; commands always go to audio."""
+
+    def __init__(self, audio_port, vision_port=None, baud=115200, posture_cues=False):
+        self.lock = threading.Lock()
+        self.clients = []
+        self.engine = CoachFusion(posture_cues=posture_cues)
+        self.last_cw_list = None
+        self.stop = threading.Event()
+        self.audio = SerialHub(audio_port, baud, on_payload=self._audio_packet,
+                               on_disconnect=lambda: self._disconnect("audio"))
+        self.vision = (SerialHub(vision_port, baud, role="vision", on_payload=self._vision_packet,
+                                on_disconnect=lambda: self._disconnect("vision"))
+                       if vision_port else None)
+        self.thread = threading.Thread(target=self._tick, daemon=True)
+        self.thread.start()
+
+    def _publish_locked(self, packet):
+        msg = f"data: {json.dumps(packet, allow_nan=False)}\n\n".encode("utf-8")
+        for client in self.clients:
+            try:
+                client.put_nowait(msg)
+            except queue.Full:
+                # Drop the oldest message, not the newest status.
+                try:
+                    client.get_nowait()
+                    client.put_nowait(msg)
+                except (queue.Empty, queue.Full):
+                    pass
+
+    def _audio_packet(self, packet):
+        # Firmware JSON is expected to contain finite numbers only.
+        try:
+            json.dumps(packet, allow_nan=False)
+        except (TypeError, ValueError):
+            return
+        with self.lock:
+            self.engine.ingest_audio(packet)
+            if packet.get("type") == "cw_list":
+                self.last_cw_list = packet
+            self._publish_locked(packet)
+
+    def _vision_packet(self, packet):
+        with self.lock:
+            self.engine.ingest_vision(packet)
+
+    def _disconnect(self, source):
+        with self.lock:
+            self.engine.disconnect(source)
+
+    def _tick(self):
+        while not self.stop.wait(0.25):
+            with self.lock:
+                self._publish_locked(self.engine.snapshot())
+
+    def subscribe(self):
+        client = queue.Queue(maxsize=64)
+        with self.lock:
+            self.clients.append(client)
+            packets = [self.engine.snapshot()]
+            if self.last_cw_list:
+                packets.append(self.last_cw_list)
+            for packet in packets:
+                client.put_nowait(f"data: {json.dumps(packet)}\n\n".encode("utf-8"))
+        self.audio.send_command("w")
+        return client
+
+    def unsubscribe(self, client):
+        with self.lock:
+            if client in self.clients:
+                self.clients.remove(client)
+
+    def send_command(self, command):
+        self.audio.send_command(command)
+
+    def send_correction(self, event_id, correct_class):
+        self.audio.send_correction(event_id, correct_class)
+
+    def send_custom_word(self, payload):
+        self.audio.send_custom_word(payload)
+
+    def close(self):
+        self.stop.set()
+        self.audio.close()
+        if self.vision:
+            self.vision.close()
+        self.thread.join(timeout=2)
+
+
+def make_handler(hub):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass
@@ -275,15 +389,21 @@ def main():
     parser = argparse.ArgumentParser(description="Live web dashboard for ESP32-S3 Speaking Coach")
     parser.add_argument("--port", type=str, default=None, help="USB serial port (auto-detected if omitted)")
     parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--vision-port", help="Second board's USB port; requires explicit --port for audio")
+    parser.add_argument("--posture-cues", action="store_true", help="Enable arms-crossed reminders for open-posture practice")
     parser.add_argument("--http-port", type=int, default=8899)
     args = parser.parse_args()
+    if args.vision_port and not args.port:
+        parser.error("Use --port AUDIO_PORT with --vision-port VISION_PORT to identify both boards safely")
+    if args.vision_port and args.port.replace('/dev/tty.', '/dev/cu.') == args.vision_port.replace('/dev/tty.', '/dev/cu.'):
+        parser.error("Audio and vision must use different USB ports")
 
     port = args.port or find_default_port()
     if port:
         print(f"Connecting to ESP32-S3 on {port} (close VS Code Serial Monitor first)...", flush=True)
     else:
         print("Waiting for ESP32-S3 USB connection (will auto-connect when plugged in)...", flush=True)
-    hub = SerialHub(args.port, args.baud)
+    hub = CoachHub(args.port, args.vision_port, args.baud, args.posture_cues)
     server = ThreadingHTTPServer(("127.0.0.1", args.http_port), make_handler(hub))
     print(f"Live dashboard running at: http://127.0.0.1:{args.http_port}", flush=True)
     print("Press Ctrl+C to stop.", flush=True)
