@@ -71,7 +71,7 @@ class SerialHub:
         if not target:
             return False
         try:
-            ser = serial.Serial(target, self.baud, timeout=0.5, exclusive=True)
+            ser = serial.Serial(target, self.baud, timeout=0.5, write_timeout=0.5, exclusive=True)
             with self.lock:
                 if not self.running:
                     ser.close()
@@ -80,6 +80,7 @@ class SerialHub:
                 self.port = target
             print(f"Connected to {self.role} ESP32-S3 on {target}", flush=True)
             if self.role == "audio":
+                self.send_custom_word({"coach_session": 0})
                 self.send_command("w")
             return True
         except serial.SerialException:
@@ -194,11 +195,18 @@ class SerialHub:
 class CoachHub:
     """Two independent readers, one SSE stream; commands always go to audio."""
 
-    def __init__(self, audio_port, vision_port=None, baud=115200, posture_cues=False):
+    def __init__(self, audio_port, vision_port=None, baud=115200, posture_cues=False, pose_enabled=True):
         self.lock = threading.Lock()
+        self.control_lock = threading.Lock()
+        self.session_owner = None
+        self.session_heartbeat = float("-inf")
+        self.last_lease = float("-inf")
+        self.profile = None
         self.clients = []
         self.engine = CoachFusion(posture_cues=posture_cues)
         self.pose = PoseAnalyzer()
+        if not pose_enabled:
+            self.pose._load_error = "Companion pose disabled"
         self.last_cw_list = None
         self.stop = threading.Event()
         self.latest_jpg: bytes | None = None
@@ -246,6 +254,7 @@ class CoachHub:
             with self.frame_cond:
                 jpg = self._pending_jpg
                 self._pending_jpg = None
+                frame_at, frame_seq = self.frame_at, self.frame_seq
             if not jpg:
                 continue
             with self.lock:
@@ -254,9 +263,13 @@ class CoachHub:
                 is_speaking = bool(audio_fresh and audio.get("label") in {"speech", "uh", "um"})
                 vision = self.engine.vision
                 vision_fresh = vision is not None and (self.engine.clock() - self.engine.vision_at) <= self.engine.STALE_S
-                esp_state = vision["state"] if (vision_fresh and vision.get("status") == "ready") else "unknown"
-                esp_conf = float(vision["confidence"]) if (vision_fresh and vision.get("status") == "ready") else 0.0
-            self.pose.analyze_jpeg(jpg, is_speaking=is_speaking, esp_state=esp_state, esp_confidence=esp_conf)
+                compatible = vision_fresh and self.engine.vision_compatible()
+                esp_state = vision["state"] if (compatible and vision.get("status") == "ready") else "unknown"
+                esp_conf = float(vision["confidence"]) if (compatible and vision.get("status") == "ready") else 0.0
+            result = self.pose.analyze_jpeg(jpg, is_speaking=is_speaking, esp_state=esp_state,
+                                            esp_confidence=esp_conf, captured_at=frame_at)
+            with self.lock:
+                self.engine.ingest_pose(result, frame_at, frame_seq)
 
     def get_latest_frame(self):
         with self.frame_cond:
@@ -298,6 +311,11 @@ class CoachHub:
         except (TypeError, ValueError):
             return
         with self.lock:
+            if packet.get("type") == "step" and packet.get("profile") != self.profile:
+                self.profile = packet.get("profile")
+                self.pose.reset_calibration()
+                self.pose.clear_live()
+                self.engine.clear_pose()
             self.engine.ingest_audio(packet)
             if packet.get("type") == "cw_list":
                 self.last_cw_list = packet
@@ -310,25 +328,65 @@ class CoachHub:
     def _disconnect(self, source):
         with self.lock:
             self.engine.disconnect(source)
+            if source == "audio":
+                self.engine.set_session(False)
         if source == "vision":
             self.pose.clear_live()
+            self.pose.reset_calibration()
             with self.frame_cond:
                 self.latest_jpg = None
+                self._pending_jpg = None
                 self.frame_cond.notify_all()
 
     def _tick(self):
         while not self.stop.wait(0.18):
-            trigger_haptic = False
+            self.tick_once()
+
+    def tick_once(self):
+        # Serialize leases/cues with Pause so an old tick cannot re-arm the board.
+        with self.control_lock:
+            now = time.monotonic()
             with self.lock:
+                if now - self.session_heartbeat > 5.0:
+                    self.engine.set_session(False)
                 snap = self._snapshot_locked()
                 last_ev = self.engine.events[-1] if self.engine.events else None
-                if last_ev and last_ev is not self._last_haptic_event and snap.get("cue") and not snap.get("observation_mode"):
+                trigger = bool(last_ev and last_ev is not self._last_haptic_event
+                               and snap["session_active"] and snap["cue"] and not snap["observation_mode"])
+                if trigger:
                     self._last_haptic_event = last_ev
-                    trigger_haptic = True
                 self._publish_locked(snap)
-            if trigger_haptic:
-                # Double-pulse distinguishes visual/posture coaching from single-pulse speech fillers.
+            if now - self.last_lease >= 0.8:
+                self.audio.send_custom_word({"coach_session": int(snap["session_active"])})
+                self.last_lease = now
+            if trigger:
                 self.audio.send_command("j")
+
+    def session_action(self, action, owner):
+        if action not in {"start", "heartbeat", "pause", "end"} or not isinstance(owner, str) or not 1 <= len(owner) <= 64:
+            return False, "Invalid session request."
+        with self.control_lock:
+            with self.lock:
+                if self.engine.session_active and self.session_owner != owner:
+                    return False, "A session is active in another dashboard tab."
+                if action == "start":
+                    audio = self.engine.audio
+                    if (not audio or self.engine.clock() - self.engine.audio_at > self.engine.STALE_S
+                            or audio.get("session_control") != 1):
+                        return False, "Connect the speech board with session-control firmware before starting."
+                    self.session_owner = owner
+                    self.session_heartbeat = time.monotonic()
+                    self.engine.set_session(True)
+                elif action == "heartbeat":
+                    if not self.engine.session_active or self.session_owner != owner:
+                        return False, "Session is paused. Press Resume to continue."
+                    self.session_heartbeat = time.monotonic()
+                else:
+                    self.engine.set_session(False)
+                active = self.engine.session_active
+            self.audio.send_custom_word({"coach_session": int(active)})
+            self.last_lease = time.monotonic()
+        return True, "Session running." if active else "Coaching paused."
 
     def subscribe(self):
         client = queue.Queue(maxsize=64)
@@ -348,7 +406,13 @@ class CoachHub:
                 self.clients.remove(client)
 
     def send_command(self, command):
-        self.audio.send_command(command)
+        with self.control_lock:
+            if command in {"h", "j"}:
+                with self.lock:
+                    snap = self.engine.snapshot()
+                    if not snap["session_active"] or snap["observation_mode"]:
+                        return
+            self.audio.send_command(command)
 
     def send_correction(self, event_id, correct_class):
         self.audio.send_correction(event_id, correct_class)
@@ -358,6 +422,8 @@ class CoachHub:
 
     def close(self):
         self.stop.set()
+        with self.control_lock:
+            self.audio.send_custom_word({"coach_session": 0})
         self._pose_event.set()
         with self.frame_cond:
             self.frame_cond.notify_all()
@@ -448,7 +514,25 @@ def make_handler(hub):
 
         def do_POST(self):
             parsed = urlparse(self.path)
-            if parsed.path == "/cmd":
+            if parsed.path == "/session":
+                if not self._is_same_origin():
+                    self.send_error(403, "Same-origin dashboard request required")
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < length <= 2048:
+                        raise ValueError("Invalid request size")
+                    request = json.loads(self.rfile.read(length))
+                    ok, message = hub.session_action(request.get("action"), request.get("owner"))
+                except (ValueError, AttributeError, TypeError):
+                    ok, message = False, "Invalid session request."
+                body = json.dumps({"ok": ok, "message": message}).encode()
+                self.send_response(200 if ok else 409)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif parsed.path == "/cmd":
                 if not self._is_same_origin():
                     self.send_error(403, "Same-origin dashboard request required")
                     return
@@ -564,6 +648,7 @@ def main():
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--vision-port", help="Second board's USB port; requires explicit --port for audio")
     parser.add_argument("--posture-cues", action="store_true", help="Enable arms-crossed reminders for open-posture practice")
+    parser.add_argument("--no-pose", action="store_true", help="Disable optional laptop pose inference")
     parser.add_argument("--http-port", type=int, default=8899)
     args = parser.parse_args()
     if args.vision_port and not args.port:
@@ -576,7 +661,7 @@ def main():
         print(f"Connecting to ESP32-S3 on {port} (close VS Code Serial Monitor first)...", flush=True)
     else:
         print("Waiting for ESP32-S3 USB connection (will auto-connect when plugged in)...", flush=True)
-    hub = CoachHub(args.port, args.vision_port, args.baud, args.posture_cues)
+    hub = CoachHub(args.port, args.vision_port, args.baud, args.posture_cues, pose_enabled=not args.no_pose)
     server = ThreadingHTTPServer(("127.0.0.1", args.http_port), make_handler(hub))
     print(f"Live dashboard running at: http://127.0.0.1:{args.http_port}", flush=True)
     print("Press Ctrl+C to stop.", flush=True)

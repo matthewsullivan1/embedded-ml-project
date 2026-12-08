@@ -22,12 +22,14 @@ def audio(**changes):
 def vision(seq=0, **changes):
     packet = dict(type="vision", schema=1, boot_id="boot1", seq=seq,
                   capture_ms=seq * 1000, capture_age_ms=0, inference_ms=50,
-                  status="ready", state="turned_away", confidence=0.95)
+                  status="ready", state="turned_away", confidence=0.95,
+                  preprocessing="rgb565240-gray96-v1", model_preprocessing="rgb565240-gray96-v1")
     packet.update(changes)
     return packet
 
 
-def feed(engine, clock, at, **changes):
+def feed(engine, clock, at, *, active=True, **changes):
+    engine.set_session(active)
     clock.value = at
     engine.ingest_audio(audio())
     engine.ingest_vision(vision(int(at * 10), **changes))
@@ -156,3 +158,36 @@ def test_malformed_audio_does_not_stop_fusion():
                    {**audio(), "probs": [10**400, 0, 0, 0]}):
         engine.ingest_audio(packet)
     assert not engine.snapshot()["audio_ready"]
+
+
+def test_paused_session_and_incompatible_preprocessing_never_cue():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    for at in range(6):
+        assert feed(engine, clock, at, active=False)["cue"] is None
+    for at in range(6, 12):
+        assert feed(engine, clock, at, model_preprocessing="native-gray96-v1")["cue"] is None
+    for at in range(12, 16):
+        snap = feed(engine, clock, at)
+    assert snap["cue"] == "face_audience"
+    engine.set_session(False)
+    assert engine.snapshot()["cue"] is None
+
+
+def test_companion_pose_uses_speech_dwell_opt_in_and_observation_gates():
+    for opt_in in (False, True):
+        clock = Clock()
+        engine = CoachFusion(clock=clock, posture_cues=opt_in)
+        engine.set_session(True)
+        for at in range(4):
+            clock.value = at
+            engine.ingest_audio(audio())
+            engine.ingest_pose(dict(status="ready", person_present=True, arms_crossed=True), at, at)
+            snap = engine.snapshot()
+            if at < 3:
+                assert snap["cue"] is None
+        assert snap["cue"] == ("open_posture" if opt_in else None)
+        engine.ingest_audio({**audio(), "obs": True})
+        assert engine.snapshot()["cue"] is None
+        engine.ingest_audio({**audio(), "label": "silence"})
+        assert engine.snapshot()["cue"] is None
