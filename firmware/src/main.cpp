@@ -12,12 +12,14 @@
 #include "SpeechCoach.h"
 #include "SpeechMetrics.h"
 #include "WifiDashboard.h"
+#include "SpeechRateModelRunner.h"
 
 Microphone microphone;
 FeatureExtractor featureExtractor;
 SpeechMetrics speechMetrics;
 CoachingEngine coachingEngine;
 ModelRunner modelRunner;
+SpeechRateModelRunner speechRateModelRunner;
 PersonalAdapter personalAdapter;
 SpeechCoach speechCoach;
 WifiDashboard wifiDashboard;
@@ -67,6 +69,12 @@ static void printMemoryStats() {
         modelRunner.arenaUsedBytes(),
         ModelRunner::kTensorArenaSize,
         static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr))
+    );
+
+    Serial.printf(
+        "Speech rate arena: %zu / %zu bytes\n",
+        speechRateModelRunner.arenaUsedBytes(),
+        SpeechRateModelRunner::kTensorArenaSize
     );
 }
 
@@ -122,9 +130,9 @@ static void inferenceTask(void* /*param*/) {
 
     uint32_t lastReportMs = millis();
     uint32_t lastTipUntilMs = 0;
+
     const char* activePaceTip = "OK";
-    const float stepSec =
-        static_cast<float>(kInferenceStepFrames * HOP_SIZE) / static_cast<float>(SAMPLE_RATE);
+    const float stepSec = static_cast<float>(kInferenceStepFrames * HOP_SIZE) / static_cast<float>(SAMPLE_RATE);
 
     while (true) {
         // Wake up when new audio window is ready OR every 15 ms to serve Wi-Fi/Serial smoothly
@@ -137,7 +145,15 @@ static void inferenceTask(void* /*param*/) {
         }
 
         const uint32_t nowMs = millis();
-        const float paceSps = g_livePaceSps;
+
+        float paceSps = 0.0f;
+        uint32_t rateElapsedMs = 0;
+
+        const bool rateOk = speechRateModelRunner.predict(
+            inferenceInput,
+            paceSps,
+            rateElapsedMs
+        );
         const float loudness = g_liveLoudness;
         const float noiseFloor = g_noiseFloor;
         const bool isTalking = g_metricsTalking;
@@ -160,7 +176,7 @@ static void inferenceTask(void* /*param*/) {
                 g_hasSnap = true;
 
                 // Feed Mariska's per-profile CoachingEngine whenever the user is speaking
-                if (isTalking || finalProbs[0] < 0.45f) {
+                if (rateOk && (isTalking || finalProbs[0] < 0.45f)) {
                     if (coachingEngine.update(nowMs, paceSps, loudness)) {
                         Serial.printf(
                             "CoachingEngine [%s]: saved 60s baseline (%.2f syl/s, loudness %.1f)\n",
@@ -282,6 +298,15 @@ void setup() {
     if (!modelRunner.begin()) {
         Serial.println("Model initialization failed");
         while (true) {
+            delay(1000);
+        }
+    }
+
+    if (!speechRateModelRunner.begin()){
+
+        Serial.println("Speech rate model initialization failed");
+
+        while(true){
             delay(1000);
         }
     }
