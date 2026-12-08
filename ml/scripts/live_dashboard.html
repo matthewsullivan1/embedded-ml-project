@@ -279,7 +279,7 @@ const EX=[['Intentional Pause','60 sec','Replace a habitual filler with a delibe
 const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:false,threshold:5,intensity:66,endpoint:'',sessions:0,
 profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
 live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0},prompt:DP,target:0}};
-let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer,lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
+let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
 const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
 const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};
@@ -336,6 +336,7 @@ $('#cal').disabled=!state.connected||calBusy;
 const cc=$('#calCancelBtn');if(cc)cc.disabled=!state.connected||!calBusy;
 const pc=$('#paceCalBtn');if(pc){pc.disabled=!state.connected||calBusy||devicePaceCal;pc.textContent=devicePaceCal?`Pace cal ${devicePacePct}%`:'Calibrate Pace (60s)'}
 const cwe=$('#cwEnrollBtn');if(cwe)cwe.disabled=!state.connected||calBusy||cwEnrolling;
+const cws=$('#cwStep');if(cws&&!cwEnrolling&&!cwMessage)cws.textContent=state.connected?'Type a filler word above and click Enroll word to teach the ESP32.':'Connect your ESP32, type a word, and click Enroll word.';
 $('#calStep').textContent=calibrationState==='progress'?calibrationMessage:calibrationState==='requested'?'Waiting for the first instruction from the ESP32…':state.connected?'Press Adapt to My Voice to begin.':'Connect your ESP32 to begin.';$('#calStatus').textContent=calibrationState==='progress'?'Follow the current instruction until the ESP32 advances.':calibrationMessage||(state.connected?'Follow the four steps above to adapt your voice.':'Connect the ESP32 to adapt your voice.')}
 const displayState={trend:{value:'Unavailable',candidate:null,candidateAt:0,valueAt:0,lastSeen:0,samples:0},pace:{value:'Unavailable',candidate:null,candidateAt:0,valueAt:0,lastSeen:0,samples:0}};
 function settledStatus(slot,next,now,dwell=2500){
@@ -496,7 +497,6 @@ const liveEvents = new EventSource("/events");
 const slCandidates = [];
 const slLogs = [];
 let cwWords = [];
-let cwEnrolling = false;
 function slAddLog(msg){
   const ts = new Date().toLocaleTimeString();
   slLogs.unshift(`[${ts}] ${msg}`);
@@ -552,8 +552,9 @@ if(cwBtn) cwBtn.onclick = async () => {
   if(word.length < 2){ toast('Type a word (at least 2 letters).'); return; }
   if(!state.connected){ toast('Connect the ESP32 over USB first.'); return; }
   cwEnrolling = true;
+  cwMessage = `Starting enrollment for "${word}"...`;
   const cancelBtn = $('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden = false;
-  const st = $('#cwStep'); if(st) st.textContent = `Starting enrollment for "${word}"...`;
+  const st = $('#cwStep'); if(st) st.textContent = cwMessage;
   renderVoice();
   try{
     const r = await cwPost({action:'enroll', word});
@@ -666,22 +667,25 @@ liveEvents.onmessage = event => {
   }
   if(d.type==='cw_enroll'){
     lastDeviceReading=Date.now();state.connected=true;cwEnrolling=true;
+    cwMessage=`${d.phase==='pos'?'Step 1/2':'Step 2/2'}: ${d.prompt}`;
     const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=false;
-    const st=$('#cwStep'); if(st) st.textContent=`${d.phase==='pos'?'Step 1/2':'Step 2/2'}: ${d.prompt}`;
+    const st=$('#cwStep'); if(st) st.textContent=cwMessage;
     renderShell();if(state.route==='voice')renderVoice();return;
   }
   if(d.type==='cw_done'){
     lastDeviceReading=Date.now();state.connected=true;cwEnrolling=false;
+    cwMessage=`Enrolled "${d.word}" on ESP32 flash (threshold ${Number(d.threshold||0).toFixed(2)}). Now tracking live!`;
     const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=true;
-    const st=$('#cwStep'); if(st) st.textContent=`Enrolled "${d.word}" on ESP32 flash (threshold ${Number(d.threshold||0).toFixed(2)}). Now tracking live!`;
+    const st=$('#cwStep'); if(st) st.textContent=cwMessage;
     slAddLog(`Enrolled custom filler "${d.word}" (thr=${Number(d.threshold||0).toFixed(2)}, saved=${d.saved}).`);
     toast(`Now tracking "${d.word}"!`);
     if(state.route==='voice')renderVoice();return;
   }
   if(d.type==='cw_failed'){
     lastDeviceReading=Date.now();state.connected=true;cwEnrolling=false;
+    cwMessage=`Could not enroll "${d.word||''}" (${d.reason||'failed'}). Try again.`;
     const cancelBtn=$('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden=true;
-    const st=$('#cwStep'); if(st) st.textContent=`Could not enroll "${d.word||''}" (${d.reason||'failed'}). Try again.`;
+    const st=$('#cwStep'); if(st) st.textContent=cwMessage;
     slAddLog(`Custom word enrollment failed (${d.reason||'failed'}).`);
     if(state.route==='voice')renderVoice();return;
   }
