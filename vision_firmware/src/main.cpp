@@ -78,7 +78,7 @@ void report(const char* status, uint32_t captured, uint32_t age, uint32_t infere
 }
 
 void streamJpegPreview(const camera_fb_t* frame) {
-    if (!streamVideo || !b64Buf) return;
+    if (!streamVideo || !b64Buf || !Serial) return;
     uint8_t* jpgBuf = nullptr;
     size_t jpgLen = 0;
     if (!frame2jpg(const_cast<camera_fb_t*>(frame), 58, &jpgBuf, &jpgLen) || !jpgBuf || jpgLen == 0) {

@@ -22,7 +22,10 @@ Without `include/vision_model_data.h`, the firmware captures real camera frames
 but reports `model_missing`. This is an intentional working collection mode,
 not a classifier. It never fabricates posture predictions.
 
-The camera captures 96x96 grayscale frames. Training uses exactly those pixels,
+The camera captures 240x240 RGB565 frames, downsamples them to 96x96 grayscale
+for on-device INT8 inference, and streams base64-encoded 240x240 color JPEGs
+(`@JPG64`) over USB for Live Studio's camera viewport and companion skeleton
+overlay. Training uses those exact 96x96 grayscale pixels (captured with `'j'`),
 normalized by 255; inference applies the exported INT8 scale and zero point.
 The fixed-camera classifier recognizes whole-frame states, not body landmarks:
 
@@ -99,9 +102,10 @@ host alignment is approximate and does not compensate for arbitrary USB backlog.
 The acquisition timestamp is taken when a fresh frame is obtained, so sensor
 exposure/readout time is not included in capture age.
 
-Sending byte `j` requests a raw image for the dedicated collection client:
-`@FRAME 9216 96 96\n`, followed by exactly 9216 grayscale bytes and a newline.
-Never use a line-based reader for the binary payload.
+Sending byte `j` requests a raw 96x96 grayscale image for the dedicated
+collection client: `@FRAME 9216 96 96\n`, followed by exactly 9216 grayscale
+bytes and a newline. Never use a line-based reader for the binary payload.
+Sending byte `v` toggles live `@JPG64 <base64>\n` color preview streaming.
 
 ## Verification
 
