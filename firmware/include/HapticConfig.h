@@ -4,6 +4,10 @@
 
 namespace HapticConfig {
     
+    inline constexpr bool USE_LED_STUB = true;
+    inline constexpr uint16_t MOTOR_RATED_MV = 3000;
+    inline constexpr uint8_t ERM_LIBRARY = 1;
+
     // Temporarily stubbed with LED pin 
     inline constexpr int LED_PIN = 21;
 
