@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstddef>
-#inlcude <cstdint>
+#include <cstdint>
 #include <AudioConfig.h>
 
 class SpeechRateModelRunner {
