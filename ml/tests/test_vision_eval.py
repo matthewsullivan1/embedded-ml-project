@@ -4,10 +4,11 @@ import sys
 from pathlib import Path
 
 from ml.training.train_vision import SUPPORTED_MICRO_OPS
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_supported_micro_ops_match_firmware_resolver():
-    cpp = Path("vision_firmware/src/VisionModel.cpp").read_text()
+    cpp = (ROOT / "vision_firmware/src/VisionModel.cpp").read_text()
     expected_calls = {
         "CONV_2D": "AddConv2D",
         "DEPTHWISE_CONV_2D": "AddDepthwiseConv2D",
@@ -40,7 +41,7 @@ def test_eval_vision_rejects_session_overlap_and_hash_mismatch(tmp_path):
             "--model", str(model), "--data", str(tmp_path),
             "--test", "s_train", "--output", str(tmp_path / "out.json"),
         ],
-        capture_output=True, text=True,
+        capture_output=True, text=True, cwd=ROOT,
     )
     assert overlap.returncode != 0
     assert "overlap" in overlap.stderr.lower()
@@ -51,7 +52,7 @@ def test_eval_vision_rejects_session_overlap_and_hash_mismatch(tmp_path):
             "--model", str(model), "--data", str(tmp_path),
             "--test", "s_test", "--output", str(tmp_path / "out.json"),
         ],
-        capture_output=True, text=True,
+        capture_output=True, text=True, cwd=ROOT,
     )
     assert mismatch.returncode != 0
     assert "match" in mismatch.stderr.lower()

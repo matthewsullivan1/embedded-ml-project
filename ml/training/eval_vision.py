@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .train_vision import evaluate_int8, load_sessions
+from .train_vision import evaluate_int8, load_sessions, session_preprocessing
 
 
 def main():
@@ -23,9 +23,12 @@ def main():
     fingerprint = hashlib.sha256(encoded).hexdigest()
     if fingerprint != training.get("model_sha256"):
         parser.error("Model does not match its training report")
+    preprocessing = session_preprocessing(args.data, args.test)
+    if preprocessing != training.get("preprocessing"):
+        parser.error("Test camera preprocessing does not match the training export")
     images, labels = load_sessions(args.data, args.test)
     result = evaluate_int8(encoded, images, labels)
-    result.update(model_sha256=fingerprint, labels=training["labels"], test_sessions=args.test,
+    result.update(model_sha256=fingerprint, preprocessing=preprocessing, labels=training["labels"], test_sessions=args.test,
                   scope="Fresh recordings; see dataset provenance for participant overlap")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")

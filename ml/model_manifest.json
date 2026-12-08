@@ -1,0 +1,32 @@
+{
+  "version": "coach-models-v1-native-gray96",
+  "vision_preprocessing": "native-gray96-v1",
+  "current_camera_preprocessing": "rgb565240-gray96-v1",
+  "current_camera_accuracy_verified": false,
+  "files": [
+    {
+      "path": "ml/artifacts/vision/vision.tflite",
+      "role": "camera_model",
+      "bytes": 66040,
+      "sha256": "8a080bcd0f2b487676345788d59bdd68b8189f8b293fdf90bdb8405d1186baf1"
+    },
+    {
+      "path": "ml/artifacts/vision/report.json",
+      "role": "training_report",
+      "bytes": 4189,
+      "sha256": "5d08cdd66354d8081cfd654e56c56c891a965ed2cb4036290fb87e0bf647664e"
+    },
+    {
+      "path": "vision_firmware/include/vision_model_data.h",
+      "role": "camera_header",
+      "bytes": 396469,
+      "sha256": "48d7f425dbf6e710c49541a2cd44602803a20895e2b4592c66cf99cfd1a1ff6a"
+    },
+    {
+      "path": "ml/artifacts/movenet_thunder_fp16.tflite",
+      "role": "companion_pose",
+      "bytes": 12584128,
+      "sha256": "41641538679ec79b07d4101e591dda47d098c09af29607674b2a40b8a3798dd3"
+    }
+  ]
+}
