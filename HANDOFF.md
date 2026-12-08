@@ -1,5 +1,11 @@
 # EECS 635 Adaptive Speech Feedback System: Project Handoff
 
+> Audio-visual extension: current work is on `codex/audio-visual-coach`.
+> See [AUDIO_VISUAL_PLAN.md](AUDIO_VISUAL_PLAN.md) for the current checkpoint and
+> [camera runbook](vision_firmware/README.md) for collection/training commands.
+> The speech-only snapshot below is historical; its branch hashes and device port
+> should not be used to identify the new camera board.
+
 **Date:** December 7, 2026
 **Branch:** `feature/rijul-self-learning` (HEAD at `ea23160`, branched off `a5052f0`, merged `origin/dashboard` at `60c9d4c`)
 **Hardware:** Seeed Studio XIAO ESP32-S3 (240 MHz dual-core, 320 KB internal SRAM, 8 MB Flash, 8 MB PSRAM, built-in PDM mic)

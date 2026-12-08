@@ -1,0 +1,108 @@
+# Two-board audio-visual presentation coach
+
+## Branch and baseline
+
+Work happens in this repository on `codex/audio-visual-coach`, created from
+`origin/main` (`383e813`). The existing `feature/rijul-self-learning` work was
+merged to retain calibration, corrections, custom fillers, and Live Studio.
+No existing audio model needs replacement for this extension.
+
+## Current checkpoint
+
+- Implemented separate camera firmware, raw-frame collection, INT8 training/export,
+  held-out session evaluator, two-port dashboard transport, conservative fusion,
+  and presentation feedback UI.
+- 38 targeted Python/dashboard/vision checks pass, including JavaScript syntax
+  checks and firmware-to-exporter TFLite Micro op verification.
+- Fixed TFLite export to use static `Reshape` with `batch_size=1` instead of
+  dynamic `Flatten`, keeping the exported op set strictly within
+  `VisionModel.cpp` (`CONV_2D`, `FULLY_CONNECTED`, `RESHAPE`, `SOFTMAX`).
+- Collected 400 real 96x96 grayscale camera frames across three sessions:
+  `presenter_train_1` (240 frames), `presenter_val_1` (80 frames), and
+  `teammate_train_1` (80 frames from a second teammate; preserved the failed
+  1-person cross-participant baseline at `ml/artifacts/vision_spatial_baseline/`).
+- Trained the two-person INT8 model (`66,040` bytes): 100% INT8 accuracy
+  (`80/80`) on `presenter_val_1`, with 100% accepted accuracy at confidence >=
+  0.80 (`arms_crossed` 20/20, `turned_away` 20/20, `front_facing` 5/20, `unknown`
+  0/20 false positives).
+- Compiled and flashed the model-enabled firmware to the confirmed camera board
+  (`e0:72:a1:fb:57:5c`, `/dev/cu.usbmodem2101`): internal SRAM 34,120 bytes
+  (10.4%), flash 642,579 bytes (19.2%).
+- Verified live on-device inference over USB: `status: "ready"`, median
+  `inference_ms = 32.5 ms` (range `32-33 ms` across 10 consecutive frames),
+  `capture_age_ms = 32-33 ms`, and raw `'j'` frame capture still works while
+  inference runs.
+- Still unverified: fresh held-out test session (`teammate_test_1`) evaluated
+  with `ml/training/eval_vision.py`, and full two-board end-to-end validation
+  with the speech ESP32-S3 connected alongside the camera board.
+
+## Approved first demonstration
+
+- Board A: existing microphone, speech inference, and personal adaptation.
+- Board B: XIAO ESP32-S3 Sense camera, independent image classification.
+- Visual classes: `front_facing` (arms relaxed), `arms_crossed`, `turned_away`.
+  Collect a fourth `unknown` class for empty, obscured, and unusable views.
+- These are whole-frame presentation states, not independent body landmarks,
+  hand tracking, gaze estimation, emotions, or confidence assessments.
+- Live Studio combines recent observations and shows one actionable cue.
+- USB carries small JSON results from each board. The laptop runs the dashboard
+  and explicit fusion rules; inference remains on the boards.
+
+## Implementation sequence
+
+1. **Transport and fusion:** explicit audio/vision ports; independent reconnects;
+   validate vision packets, reject stale/uncertain results, preserve audio-only
+   operation and route all existing commands only to the audio board.
+2. **Dashboard:** vision readiness, observed state, confidence, and one combined
+   cue. Camera failure must not appear as bad posture. Respect observation mode.
+3. **Vision firmware:** separate PlatformIO project, camera capture, model loader,
+   bounded telemetry, and labeled-image capture workflow. Report `model_missing`
+   until a genuine model has been exported; never generate fake predictions.
+4. **Collect/train/export:** short recordings in each class, separate capture
+   sessions for validation/test, compact INT8 CNN, matching image preprocessing,
+   operator and tensor checks before using an exported model on-device.
+5. **Hardware validation:** identify ports, flash only the camera board, measure
+   inference latency/memory, check the held-out confusion matrix and idle false
+   cues; exercise unplug/reconnect and camera obstruction.
+
+## Two-day priorities
+
+Day 1: establish camera capture, both telemetry streams, and a first real model.
+Day 2: test unseen recordings, tune uncertainty/dwell thresholds, rehearse a
+short audio-only versus audio+vision demonstration, then freeze features.
+Facial expressions, detailed pose, hand trajectories, and a learned fusion model
+are later extensions. A rules engine must not be described as learned fusion.
+
+## Timing and feedback contract
+
+Vision packets carry schema version, boot ID, sequence, capture timestamp,
+capture age, model readiness, state and probability. Host monotonic arrival time
+minus reported capture age provides approximate alignment; it is not a shared
+hardware clock. Audio currently uses host receipt time. Fusion is deliberately
+limited to sustained behaviors across seconds, not phoneme/gesture alignment.
+Require recent audio and vision, sufficient confidence, and a stable condition
+before showing a cue. Discard expired cues and reset on calibration, profile
+changes, restarts, and disconnects. Suppress combined cues in observation mode.
+Arms-crossed feedback is opt-in for an open-posture practice exercise.
+
+## Acceptance checks
+
+- Existing single-board command, correction, enrollment and dashboard tests pass.
+- Vision traffic cannot mark the audio board connected or receive audio commands.
+- No vision model, invalid packets, stale frames, or low confidence => unavailable
+  or unknown, never a posture judgment.
+- Repeated snapshots do not count as new observations for dwell confirmation.
+- Only one combined cue; sustained evidence, cooldown, and conservative fallbacks.
+- Hold out entire capture sessions, not adjacent frames from the same recording.
+- Hardware results and dataset-dependent accuracy remain explicitly unverified
+  until measured. Camera frames alone do not establish emotional state.
+
+## Research and hardware references
+
+- [Presentation Trainer](https://www.mdpi.com/1424-8220/19/16/3457):
+  multimodal observations and one feedback instruction at a time.
+- [Rhema](https://roc-hci.com/wp-content/uploads/iui15_rhema.pdf): sparse feedback.
+- [XIAO camera wiring](https://wiki.seeedstudio.com/xiao_esp32s3_camera_usage/).
+- [Seeed image classification](https://wiki.seeedstudio.com/tinyml_course_Image_classification_project/).
+- [ESP-DL pose benchmark](https://github.com/espressif/esp-dl/tree/master/models/coco_pose):
+  the listed 640x640 S3 model is too slow for this live demo; use a compact classifier.
