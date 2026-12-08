@@ -59,7 +59,7 @@ bool SpeechRateModelRunner::begin(){
     g_rateInput = g_rateInterpreter->input(0);
     g_rateOutput = g_rateInterpreter->output(0);
 
-    if (!g_rateInput || !g_rateInput->type != kTfLiteFloat32 ||
+    if (!g_rateInput || g_rateInput->type != kTfLiteFloat32 ||
         g_rateInput->bytes != 50 * 13 * sizeof(float) ||
         !g_rateInput->dims || g_rateInput->dims->size != 4 ||
         g_rateInput->dims->data[0] != 1 ||
