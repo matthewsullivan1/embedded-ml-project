@@ -18,6 +18,7 @@ tflite::MicroMutableOpResolver<8> resolver;
 tflite::MicroInterpreter* interpreter = nullptr;
 TfLiteTensor* input = nullptr;
 TfLiteTensor* output = nullptr;
+size_t classCount = 0;
 const char* modelStatus = "model_error";
 }
 
@@ -50,13 +51,15 @@ bool VisionModel::begin() {
     output = interpreter->output(0);
     if (input->type != kTfLiteInt8 || input->dims->size != 4 || input->dims->data[0] != 1 ||
         input->dims->data[1] != kSize || input->dims->data[2] != kSize || input->dims->data[3] != 1 ||
-        output->type != kTfLiteInt8 || output->bytes != kClasses ||
+        output->type != kTfLiteInt8 || !supportsClassCount(output->bytes) ||
         !std::isfinite(input->params.scale) || input->params.scale <= 0 ||
         !std::isfinite(output->params.scale) || output->params.scale <= 0) {
         Serial.println("VisionModel tensor shape/quantization validation failed");
         return false;
     }
-    Serial.printf("VisionModel ready | arena_used=%zu / %zu bytes\n", interpreter->arena_used_bytes(), arenaSize);
+    classCount = output->bytes;
+    Serial.printf("VisionModel ready | classes=%zu | arena_used=%zu / %zu bytes\n",
+                  classCount, interpreter->arena_used_bytes(), arenaSize);
     modelStatus = "ready";
     return true;
 }
@@ -73,10 +76,10 @@ bool VisionModel::predict(const uint8_t* pixels, size_t count, int& label, float
     if (interpreter->Invoke() != kTfLiteOk) { modelStatus = "model_error"; return false; }
     label = 3;
     confidence = 0;
-    for (int i = 0; i < kClasses; ++i) {
+    for (size_t i = 0; i < classCount; ++i) {
         float probability = (output->data.int8[i] - output->params.zero_point) * output->params.scale;
         if (!std::isfinite(probability)) return false;
-        if (probability > confidence) { label = i; confidence = probability; }
+        if (probability > confidence) { label = static_cast<int>(i); confidence = probability; }
     }
     confidence = fminf(1.0f, fmaxf(0.0f, confidence));
     return true;

@@ -8,6 +8,7 @@
 #include "AudioConfig.h"
 #include "CoachingEngine.h"
 #include "CoachingGate.h"
+#include "CoachScore.h"
 #include "CorrectionHistory.h"
 #include "CustomFillerDetector.h"
 #include "FeatureExtractor.h"
@@ -81,9 +82,11 @@ static const char* g_activeProfile = "user1";
 static bool g_observationMode = true;
 static uint32_t g_nextFillerEventId = 1;
 static uint32_t g_lastSpeechSampleMs = 0;
+static uint32_t g_lastScoreSampleMs = 0;
 static uint32_t g_hapticCues = 0;
 static uint32_t g_lastHapticMs = 0;
 static CoachingGate g_coachingGate;
+static CoachScore g_coachScore;  // Session score + posture-light decision (posture state from the laptop).
 
 static bool coachingAllowed() {
     return g_coachingGate.allows(millis(), g_observationMode);
@@ -260,6 +263,9 @@ static void switchSpeakerProfile(const char* profileId) {
     personalPredictor.loadProfile(profileId, modelRunner.modelFingerprint());
     customFiller.switchProfile(profileId);
     speechCoach.reset();
+    g_coachScore.clear();
+    g_lastScoreSampleMs = 0;
+    g_hasSnap = false;
     g_lastSpeechSampleMs = 0;
     g_hapticCues = 0;
     g_lastHapticMs = 0;
@@ -364,12 +370,19 @@ static void handleSerialLine(const char* line) {
 
     // JSON commands: correction OR custom filler word actions
     if (line[0] == '{') {
+        uint32_t posture = 0;
+        if (parseJsonUintField(line, "posture", posture)) {
+            if (posture <= 2) g_coachScore.setPosture(static_cast<CoachScore::Posture>(posture), millis());
+            return;
+        }
         uint32_t sessionActive = 0;
         if (parseJsonUintField(line, "coach_session", sessionActive)) {
             if (sessionActive <= 1) {
                 g_coachingGate.updateSession(sessionActive == 1, millis());
                 if (!coachingAllowed()) haptic.stop();
             }
+            uint32_t ended = 0;
+            if (parseJsonUintField(line, "coach_end", ended) && ended == 1) g_coachScore.end();
             return;
         }
         char cwAction[16] = {};
@@ -503,6 +516,9 @@ static void inferenceTask(void* /*param*/) {
 
         haptic.update();
         if (!coachingAllowed() && haptic.isPlaying()) haptic.stop();
+        g_coachScore.tick(millis(), g_coachingGate.managed() && g_coachingGate.sessionActive(millis()),
+                          g_hasSnap && millis() - g_lastScoreSampleMs <= 1000 && g_lastSnap.labelIdx != 0,
+                          g_lastSnap.fluencyScore);
 
         handleSerialCommands();
         wifiDashboard.handleClient();
@@ -567,6 +583,7 @@ static void inferenceTask(void* /*param*/) {
                     cw.detected
                 );
                 g_hasSnap = true;
+                g_lastScoreSampleMs = millis();
 
                 // Record candidate events for post-session user correction
                 uint32_t recordedEventId = 0;
@@ -741,6 +758,7 @@ static void inferenceTask(void* /*param*/) {
                         "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
                         "\"warns\":%u,\"pred_upd\":%lu,\"corr\":%lu,\"style\":\"%s\","
                         "\"haptic_ready\":%s,\"haptic_mode\":\"%s\",\"haptic_cues\":%lu,"
+                        "\"score\":%d,\"score_speech\":%d,\"score_body\":%d,\"score_final\":%s,\"posture_alert\":%s,"
                         "\"session_control\":1,\"session_active\":%s}\n",
                         static_cast<unsigned long>(audioEndMs),
                         static_cast<unsigned long>(totalInferenceMs),
@@ -779,6 +797,9 @@ static void inferenceTask(void* /*param*/) {
                         haptic.isReady() ? "true" : "false",
                         hapticModeName(),
                         static_cast<unsigned long>(g_hapticCues),
+                        g_coachScore.combined(), g_coachScore.speech(), g_coachScore.body(),
+                        g_coachScore.final() ? "true" : "false",
+                        g_coachScore.postureAlert(millis(), g_coachingGate.managed() && g_coachingGate.sessionActive(millis())) ? "true" : "false",
                         g_coachingGate.sessionActive(millis()) ? "true" : "false"
                     );
                 }

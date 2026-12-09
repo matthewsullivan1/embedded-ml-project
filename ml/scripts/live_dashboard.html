@@ -680,9 +680,9 @@ function renderFusion(){
  const pose=f?.pose||null;
  const poseReady=Boolean(hasVideo&&pose&&pose.status==='ready');
  if(frameLoading&&Date.now()-frameLoadAt>2500){frameLoading=false}
+ const seq=Number(f?.frame_seq)||0;
  if(img&&mask){
   mask.hidden=hasVideo;
-  const seq=Number(f?.frame_seq)||0;
   if(hasVideo&&seq&&seq!==renderedFrameSeq&&!frameLoading){
    frameLoading=true;frameLoadAt=Date.now();
    const loader=new Image();
@@ -812,7 +812,7 @@ function clearBuf(){n=0;up.fill(0);dn.fill(0);fl.fill(0);bubbles=[];parts=[];rip
 function layout(){const count=9,pad=Math.max(14,W*.04),w=Math.min(96,(W-pad*2)/(count+(count-1)*.19)),gap=w*.19;return{w,gap,x0:(W-w*count-gap*(count-1))/2,count}}
 const F={filler(ev){if(!S.run)return;if(reducedMotion.matches){onFiller({word:ev.word,confidence:ev.confidence});return}const k=Math.max(2,Math.round(ev.durMs/1000*SR)),ids=[];for(let i=0;i<k;i++){const j=n-k+i;if(j<0)continue;fl[j%N]=1;ids.push(j%N)}
 setTimeout(()=>{for(const id of ids){up[id]*=.45}},380);const L=layout(),x=L.x0+(L.count-1)*(L.w+L.gap)+L.w/2,y=cy-(hs[L.count-1]||.8)*AMP;
-bubbles.push({x,y,vx:-SPEED*.9,vy:-30,r:17*U1,n:1,age:0,ph:rand(0,6),w:[ev.word],tr:[]});onFiller({word:ev.word,confidence:ev.confidence})},haptic(){pop()}};
+bubbles.push({x,y,vx:-SPEED*.9,vy:-30,r:25.5*U1,n:1,age:0,ph:rand(0,6),w:[ev.word],tr:[]});onFiller({word:ev.word,confidence:ev.confidence})},haptic(){pop()}};
 function pop(){const o=col;if(reducedMotion.matches){o.count=0;o.state=0;o.st=0;o.fired=0;onPop();return}for(let i=0;i<150;i++){const g=rand(0,6.283),sp=rand(80,520);parts.push({x:o.x+Math.cos(g)*o.r*rand(0,.8),y:o.y+Math.sin(g)*o.r*rand(0,.8),vx:Math.cos(g)*sp,vy:Math.sin(g)*sp-40,l:1,h:rand(245,335),s:rand(1.5,4.5)})}
 rips.push({x:o.x,y:o.y,t:0});for(const b of bubbles){const dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1;b.vx+=dx/d*240;b.vy+=dy/d*240}
 o.count=0;o.state=0;o.st=0;o.fired=0;o.r*=.35;onPop();try{S.hapticOn&&navigator.vibrate&&navigator.vibrate(70)}catch{}}
@@ -823,7 +823,7 @@ for(let i=bubbles.length-1;i>=0;i--){const p=bubbles[i];p.age+=dt;const dx=col.x
 p.vx+=dx/d*f*dt+Math.sin(t*1.7+p.ph)*20*dt;p.vy+=(dy/d*f-40)*dt;const k=Math.exp(-1.6*dt);p.vx*=k;p.vy*=k;p.x=Math.max(p.r,Math.min(W-p.r,p.x+p.vx*dt));p.y+=p.vy*dt;p.tr.push([p.x,p.y]);if(p.tr.length>16)p.tr.shift();
 if(p.age>.8&&d<col.r*.78){col.count+=p.n;col.pulse=1;bubbles.splice(i,1);continue}
 for(let j=i-1;j>=0;j--){const o=bubbles[j];if(o.age<.6||p.age<.6)continue;const ex=o.x-p.x,ey=o.y-p.y,e=Math.hypot(ex,ey)||1;
-if(e<(p.r+o.r)*.55){o.x=(o.x*o.n+p.x*p.n)/(o.n+p.n);o.y=(o.y*o.n+p.y*p.n)/(o.n+p.n);o.n+=p.n;o.w=o.w.concat(p.w);o.r=17*U1*Math.sqrt(o.n)*.95;bubbles.splice(i,1);break}
+if(e<(p.r+o.r)*.55){o.x=(o.x*o.n+p.x*p.n)/(o.n+p.n);o.y=(o.y*o.n+p.y*p.n)/(o.n+p.n);o.n+=p.n;o.w=o.w.concat(p.w);o.r=25.5*U1*Math.sqrt(o.n)*.95;bubbles.splice(i,1);break}
 if(e<260){const m=150*(1-e/260);p.vx+=ex/e*m*dt;p.vy+=ey/e*m*dt;o.vx-=ex/e*m*dt;o.vy-=ey/e*m*dt}}}
 const rt=rMax*.9+rMax*.18*Math.min(1.15,Math.sqrt(col.count/S.thr));col.r+=(rt-col.r)*Math.min(1,dt*4);col.pulse=Math.max(0,col.pulse-dt*2.2);
 if(col.state===0&&col.count>=S.thr){col.state=1;col.st=0;col.fired=0}
