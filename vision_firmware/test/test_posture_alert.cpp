@@ -1,4 +1,4 @@
-#include "PostureAlert.h"
+#include "../include/PostureAlert.h"
 #include <cassert>
 
 int main() {

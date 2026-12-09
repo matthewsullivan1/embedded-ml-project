@@ -161,6 +161,17 @@ class SerialHub:
                     except (serial.SerialException, OSError):
                         pass
 
+    def send_posture_alert(self, on: bool) -> None:
+        """Camera board LED: 'p' keeps it blinking (1.5 s lease), 'q' stops it."""
+        if self.role != "vision":
+            return
+        with self.lock:
+            if self.ser is not None:
+                try:
+                    self.ser.write(b"p" if on else b"q")
+                except (serial.SerialException, OSError):
+                    pass
+
     def send_correction(self, event_id: int, correct_class: int) -> None:
         if self.role != "audio":
             return
@@ -214,6 +225,7 @@ class CoachHub:
         self.frame_at = float("-inf")
         self._last_haptic_event = None
         self._last_posture_alert = False
+        self._last_alert_sent = float("-inf")
         self.frame_cond = threading.Condition()
         self._pose_event = threading.Event()
         self._pending_jpg: bytes | None = None
@@ -358,11 +370,14 @@ class CoachHub:
                     self._last_haptic_event = last_ev
                 alert = snap["posture_alert"] = self.engine.posture_alert()
                 self._publish_locked(snap)
-            # Posture light rides the session lease; send at once when it flips so the blink tracks posture.
-            if now - self.last_lease >= 0.8 or alert != self._last_posture_alert:
-                self.audio.send_custom_word({"coach_session": int(snap["session_active"]), "posture_alert": int(alert)})
+            if now - self.last_lease >= 0.8:
+                self.audio.send_custom_word({"coach_session": int(snap["session_active"])})
                 self.last_lease = now
+            # Camera-board posture light: refresh while on (board lease 1.5 s), one 'q' when fixed.
+            if self.vision and (alert != self._last_posture_alert or (alert and now - self._last_alert_sent >= 0.5)):
+                self.vision.send_posture_alert(alert)
                 self._last_posture_alert = alert
+                self._last_alert_sent = now
             if trigger:
                 self.audio.send_command("j")
 

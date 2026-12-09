@@ -1,8 +1,8 @@
 #pragma once
 #include <stdint.h>
 
-// Dashboard-driven posture light. The host refreshes it while posture is off;
-// if refreshes stop (laptop gone, server crash) the blinking ends by itself.
+// Dashboard-driven posture light on the camera board. The host sends 'p' while posture
+// is off and 'q' when fixed; if refreshes stop (laptop gone, crash) blinking ends by itself.
 class PostureAlert {
 public:
     static constexpr uint32_t kLeaseMs = 1500;

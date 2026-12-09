@@ -23,6 +23,9 @@ class FakeReader:
     def send_custom_word(self, value):
         self.commands.append(value)
 
+    def send_posture_alert(self, on):
+        self.commands.append(("posture", on))
+
     def close(self):
         pass
 
@@ -138,7 +141,7 @@ def test_expired_browser_heartbeat_mutes_and_profile_change_resets_pose():
             hub.close()
 
 
-def test_posture_light_follows_pose_on_audio_board():
+def test_posture_light_follows_pose_on_camera_board():
     with patch("live_dashboard.SerialHub", FakeReader):
         clock_val = [0.0]
         hub = CoachHub("audio", "vision")
@@ -157,10 +160,12 @@ def test_posture_light_follows_pose_on_audio_board():
                 hub._audio_packet(speech)
                 hub.engine.ingest_pose(pose, at, seq)
                 hub.tick_once()
-            assert {"coach_session": 1, "posture_alert": 1} in hub.audio.commands
-            assert hub.vision.commands == []
+            assert hub.vision.commands == [("posture", True)]
+            assert not any(isinstance(c, tuple) and c[0] == "posture" for c in hub.audio.commands)
             hub.engine.ingest_pose({**pose, "slouching": False}, 1.3, 3)
-            hub.tick_once()  # flip is sent immediately, not on the next 0.8 s lease
-            assert hub.audio.commands[-1] == {"coach_session": 1, "posture_alert": 0}
+            hub.tick_once()  # fixed: stop is sent at once
+            assert hub.vision.commands[-1] == ("posture", False)
+            hub.tick_once()
+            assert hub.vision.commands.count(("posture", False)) == 1  # idle: nothing more sent
         finally:
             hub.close()

@@ -8,7 +8,6 @@
 #include "AudioConfig.h"
 #include "CoachingEngine.h"
 #include "CoachingGate.h"
-#include "PostureAlert.h"
 #include "CorrectionHistory.h"
 #include "CustomFillerDetector.h"
 #include "FeatureExtractor.h"
@@ -85,7 +84,6 @@ static uint32_t g_lastSpeechSampleMs = 0;
 static uint32_t g_hapticCues = 0;
 static uint32_t g_lastHapticMs = 0;
 static CoachingGate g_coachingGate;
-static PostureAlert g_postureAlert;
 
 static bool coachingAllowed() {
     return g_coachingGate.allows(millis(), g_observationMode);
@@ -107,20 +105,6 @@ static bool triggerHapticCue(HapticEffect effect, bool recordIntervention) {
         outcomeMatcher.recordIntervention();
     }
     return true;
-}
-
-// Blink the user LED (active-low) while the dashboard reports bad posture; cue pulses take priority.
-static void updatePostureLight() {
-    static bool lit = false;
-    if (haptic.isPlaying()) {
-        lit = false;  // Cue owns the LED; re-sync once it finishes.
-        return;
-    }
-    const bool want = coachingAllowed() && g_postureAlert.ledOn(millis());
-    if (want != lit) {
-        digitalWrite(HapticConfig::LED_PIN, want ? LOW : HIGH);
-        lit = want;
-    }
 }
 
 static char g_serialLineBuf[128] = {};
@@ -386,10 +370,6 @@ static void handleSerialLine(const char* line) {
                 g_coachingGate.updateSession(sessionActive == 1, millis());
                 if (!coachingAllowed()) haptic.stop();
             }
-            uint32_t postureAlert = 0;
-            if (parseJsonUintField(line, "posture_alert", postureAlert)) {
-                g_postureAlert.update(postureAlert == 1, millis());
-            }
             return;
         }
         char cwAction[16] = {};
@@ -523,7 +503,6 @@ static void inferenceTask(void* /*param*/) {
 
         haptic.update();
         if (!coachingAllowed() && haptic.isPlaying()) haptic.stop();
-        updatePostureLight();
 
         handleSerialCommands();
         wifiDashboard.handleClient();
@@ -828,8 +807,6 @@ void setup() {
     } else {
         Serial.println("Haptic initialization failed");
     }
-    pinMode(HapticConfig::LED_PIN, OUTPUT);  // Posture light uses the user LED even with the motor driver.
-    digitalWrite(HapticConfig::LED_PIN, HIGH);
 
     featureExtractor.begin();
     speechMetrics.begin(millis());
