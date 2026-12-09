@@ -1,0 +1,75 @@
+{
+  "count": 80,
+  "int8_accuracy": 0.875,
+  "confusion_matrix_true_rows": [
+    [
+      20,
+      0,
+      0,
+      0
+    ],
+    [
+      9,
+      11,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      20,
+      0
+    ],
+    [
+      1,
+      0,
+      0,
+      19
+    ]
+  ],
+  "accepted_confusion_matrix_at_0_8": [
+    [
+      17,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      20,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ]
+  ],
+  "accepted_fraction_at_0_8": 0.4625,
+  "accepted_accuracy_at_0_8": 1.0,
+  "ops": [
+    "CONV_2D",
+    "FULLY_CONNECTED",
+    "RESHAPE",
+    "SOFTMAX"
+  ],
+  "model_sha256": "8a080bcd0f2b487676345788d59bdd68b8189f8b293fdf90bdb8405d1186baf1",
+  "labels": [
+    "front_facing",
+    "arms_crossed",
+    "turned_away",
+    "unknown"
+  ],
+  "test_sessions": [
+    "teammate_test_1"
+  ],
+  "scope": "Fresh recordings; see dataset provenance for participant overlap"
+}
