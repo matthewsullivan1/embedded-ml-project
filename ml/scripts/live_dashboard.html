@@ -317,9 +317,10 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .live .rs{display:contents}
 .live #patternsCard{grid-area:patterns;background:#fff!important}
 .live .baseline-card{grid-area:pace}
-.live .stage{grid-area:audio;min-height:450px;height:450px}
-.live #visionCard{grid-area:video;padding:16px 18px}
-.live #visionCard .vision-viewport{aspect-ratio:3/2}
+.live .stage{grid-area:audio;min-height:450px}
+.live #visionCard{grid-area:video;padding:16px 18px;display:flex;flex-direction:column}
+.live .stage,.live #visionCard{height:450px}
+.live #visionCard .vision-viewport{flex:1;min-height:0;aspect-ratio:auto}
 .live #sessionCard{grid-area:audio-summary}
 .live #visionSessionCard{grid-area:video-summary}
 .live #sessionCard,.live #visionSessionCard{align-self:stretch}
@@ -384,7 +385,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 <button class="ni" aria-current="false" data-route="voice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>My Voice</span></button>
 <button class="ni" aria-current="false" data-route="practice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/></svg><span>Practice</span></button></nav>
 <div class="live-prompt" id="livePromptBar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h4v4c0 3-2 5-4 5M14 7h4v4c0 3-2 5-4 5"/></svg><div><span class="lb">Your prompt <small>· every 30s</small></span><strong id="sessionPrompt">Tell me about something you are looking forward to this week.</strong></div></div>
-<div class="sf"><div class="dev"><b id="devDot"></b><span id="devTxt"></span></div><div class="dev"><b id="visDot" class="off"></b><span id="visTxt">VISION OFFLINE</span></div>
+<div class="sf"><div class="dev"><b id="devDot"></b><span id="devTxt"></span></div>
 <button id="prof" class="prof" aria-label="Active device profile"><span class="av" id="av">—</span><span><strong id="pn"></strong><small>Device profile</small></span></button></div></header>
 <main id="main-content">
 <section id="page-live" class="page on">
@@ -412,7 +413,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 <div class="row v"><span>ESP32 WebSocket</span><input id="ep" class="inp" spellcheck="false"><div class="btns"><button class="gbtn" id="bCon">Connect</button><button class="gbtn" id="bDis">Disconnect</button></div></div>
 </div></details></div>
 <div class="rs">
-<div class="card" id="visionCard"><h2>Vision &amp; Posture Coach <span class="pill vis off" id="visionPill"><i></i><span id="visionPillTxt">VISION OFFLINE</span></span></h2><span class="sr" id="visionStatus">Not connected</span>
+<div class="card" id="visionCard"><h2>Vision &amp; Posture Coach</h2><span class="sr" id="visionStatus">Not connected</span>
 <div class="vision-viewport"><img id="visionVideo" src="/vision/frame.jpg" alt="Live camera feed from Vision ESP32-S3" width="16" height="9"><canvas id="poseCanvas" aria-hidden="true"></canvas>
 <div class="v-hud-top"><span class="v-chip" id="vCamChip">ESP32-S3 #2 · CAM</span><span class="v-chip" id="vPoseChip">Skeleton idle</span></div>
 <div class="v-tip-bar" id="poseTipBanner" data-tone="unavailable">Waiting for live video from Vision ESP32-S3...</div>
@@ -485,15 +486,15 @@ const EX=[['Intentional Pause','60 sec','Replace a habitual filler with a delibe
 const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:false,threshold:5,intensity:66,endpoint:'',sessions:0,
 profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
 live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0,per:0},time:{silence:0,speech:0},prompt:DP,target:0}};
-let lastStepAt=0,state=load(),cwWords=[],inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,sessionCueBaseline=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
-let fusionTelemetry=null,lastFusionAt=0,renderedFrameSeq=0,frameLoading=false,frameLoadAt=0,showSkeleton=true,showGuides=true;
+let lastStepAt=0,lastStepLabel=null,state=load(),cwWords=[],inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,sessionCueBaseline=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
+let fusionTelemetry=null,lastFusionAt=0,awaitingFinalScore=false,finalRequestedAt=0,finalScore=null,renderedFrameSeq=0,frameLoading=false,frameLoadAt=0,showSkeleton=true,showGuides=true;
 const sessionOwner=crypto.randomUUID();
 let sessionBusy=false;
 async function sessionRequest(action){
  const response=await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,owner:sessionOwner})});
  const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.message||'Session request failed');return result;
 }
-setInterval(async()=>{if(!state.live.running||sessionBusy)return;try{await sessionRequest('heartbeat')}catch(e){state.live.running=false;clearInterval(tH);renderLive();renderFusion();toast(e.message)}},2000);
+setInterval(async()=>{if(!state.live.running||sessionBusy)return;try{await sessionRequest('heartbeat')}catch(e){state.live.running=false;lastStepAt=0;lastStepLabel=null;clearInterval(tH);renderLive();renderFusion();toast(e.message)}},2000);
 window.addEventListener('pagehide',()=>{if(state.live.running)fetch('/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',owner:sessionOwner}),keepalive:true}).catch(()=>{})});
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
 const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
@@ -570,12 +571,15 @@ function clearSpeechStatus(){for(const slot of Object.values(displayState)){slot
 function drawPoseSkeleton(pose){
  const canvas=$('#poseCanvas');if(!canvas)return;
  const rect=canvas.getBoundingClientRect();
- const w=Math.max(1,Math.round(rect.width)),h=Math.max(1,Math.round(rect.height));
+ const canvasW=Math.max(1,Math.round(rect.width)),canvasH=Math.max(1,Math.round(rect.height));
+ const img=$('#visionVideo'),scale=img.naturalWidth&&img.naturalHeight?Math.min(canvasW/img.naturalWidth,canvasH/img.naturalHeight):0;
+ const w=scale?img.naturalWidth*scale:canvasW,h=scale?img.naturalHeight*scale:canvasH;
  const dpr=Math.min(2,window.devicePixelRatio||1);
- if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
+ if(canvas.width!==Math.round(canvasW*dpr)||canvas.height!==Math.round(canvasH*dpr)){canvas.width=Math.round(canvasW*dpr);canvas.height=Math.round(canvasH*dpr)}
  const ctx=canvas.getContext('2d');if(!ctx)return;
  ctx.setTransform(dpr,0,0,dpr,0,0);
- ctx.clearRect(0,0,w,h);
+ ctx.clearRect(0,0,canvasW,canvasH);
+ ctx.translate((canvasW-w)/2,(canvasH-h)/2);
  if(!pose||!pose.person_present||!Array.isArray(pose.keypoints)||pose.keypoints.length<11)return;
  const colors={good:'#6ef5b5',warn:'#ffd17c',issue:'#ff7d6b'};
  const fills={good:'rgba(110,245,181,0.10)',warn:'rgba(255,209,124,0.13)',issue:'rgba(255,125,107,0.15)'};
@@ -662,21 +666,19 @@ function drawPoseSkeleton(pose){
 }
 function renderFusion(){
  const f=Date.now()-lastFusionAt<3000?fusionTelemetry:null;
- // 50/50 speech fluency + % of speaking time in good position, measured by the server.
- const sc=f?.score;$('#mS').textContent=Number.isFinite(sc?.combined)?sc.combined:'—';$('#scoreTitle').textContent=sc?.final?'Final score':'Score';$('#scoreSub').textContent=`Speech ${sc?.speech??'—'} · Body ${sc?.body??'—'}`;
+ // Board scores are shown only after End, never while presenting.
+ if(awaitingFinalScore&&f?.score?.final&&lastFusionAt>finalRequestedAt)finalScore=f.score;
+ const sc=finalScore;$('#mS').textContent=Number.isFinite(sc?.combined)?sc.combined:'—';$('#scoreTitle').textContent=awaitingFinalScore?'Final score':'Score after End';$('#scoreSub').textContent=awaitingFinalScore&&!sc?'Waiting for board result':`Speech ${sc?.speech??'—'} · Body ${sc?.body??'—'}`;
  const enabled=f&&f.session_active&&f.audio_ready&&!f.observation_mode&&state.live.running;
  const status=f?.vision_status||'disconnected';
  const connected=status!=='disconnected';
  const statuses={ready:'On-device model',model_missing:'Model needed',camera_error:'Camera unavailable',model_error:'Model error',disconnected:'Not connected'};
  const names={front_facing:'Facing forward · arms relaxed',arms_crossed:'Arms crossed',turned_away:'Turned away',unknown:'View uncertain'};
  $('#visionStatus').textContent=statuses[status]||'Unavailable';
- const vDot=$('#visDot'),vTxt=$('#visTxt'),vPill=$('#visionPill'),vPillTxt=$('#visionPillTxt');
- if(vDot)vDot.className=status==='ready'?'ok':'off';
- if(vTxt)vTxt.textContent=status==='ready'?'VISION LIVE':connected?'VISION READY':'VISION OFFLINE';
- if(vPill)vPill.classList.toggle('off',status!=='ready');
- if(vPillTxt)vPillTxt.textContent=status==='ready'?(Number.isFinite(f.inference_ms)?`VISION LIVE · ${f.inference_ms}ms`:'VISION LIVE'):'VISION OFFLINE';
  const img=$('#visionVideo'),mask=$('#visionOfflineMask');
  const hasVideo=Boolean(f?.has_video);
+ const pose=f?.pose||null;
+ const poseReady=Boolean(hasVideo&&pose&&pose.status==='ready');
  if(frameLoading&&Date.now()-frameLoadAt>2500){frameLoading=false}
  if(img&&mask){
   mask.hidden=hasVideo;
@@ -684,15 +686,13 @@ function renderFusion(){
   if(hasVideo&&seq&&seq!==renderedFrameSeq&&!frameLoading){
    frameLoading=true;frameLoadAt=Date.now();
    const loader=new Image();
-   loader.onload=()=>{img.src=loader.src;renderedFrameSeq=seq;frameLoading=false};
+   loader.onload=()=>{img.src=loader.src;renderedFrameSeq=seq;frameLoading=false;drawPoseSkeleton(poseReady?{...pose,callouts:[]}:null)};
    loader.onerror=()=>{frameLoading=false};
    loader.src='/vision/frame.jpg?s='+seq;
   }else if(!hasVideo&&renderedFrameSeq){
    renderedFrameSeq=0;frameLoading=false;img.removeAttribute('src');
   }
  }
- const pose=f?.pose||null;
- const poseReady=Boolean(hasVideo&&pose&&pose.status==='ready');
  const vCam=$('#vCamChip'),vPose=$('#vPoseChip'),tip=$('#poseTipBanner');
  if(vCam){vCam.textContent=status==='ready'&&Number.isFinite(f.inference_ms)?`ESP32 #2 · ${f.inference_ms}ms CNN`:'ESP32-S3 #2 · CAM';vCam.classList.toggle('ok',status==='ready')}
  if(vPose){vPose.textContent=poseReady&&Number.isFinite(pose.pose_ms)?`17-pt skeleton · ${pose.pose_ms}ms`:pose?.status==='unavailable'?'Skeleton unavailable':'Skeleton idle';vPose.classList.toggle('ok',poseReady&&pose.person_present)}
@@ -727,7 +727,7 @@ function renderFusion(){
   $('#orientationNote').textContent='ESP32-S3 INT8 + head alignment';
   if(tip){tip.textContent=pose?.top_tip||'Waiting for live video from Vision ESP32-S3...';tip.dataset.tone='unavailable'}
  }
- drawPoseSkeleton(poseReady?{...pose,callouts:[]}:null);
+ drawPoseSkeleton(poseReady&&renderedFrameSeq===seq?{...pose,callouts:[]}:null);
  $('#fusionMode').textContent=!connected?'Vision offline':!state.live.running?'Session paused':f?.observation_mode?'Observation mode':'Live guidance';
  $('#fusionCue').textContent=enabled&&f.cue?f.message:'No combined cue';
 }
@@ -748,13 +748,13 @@ function renderTelemetry(){
 }
 function renderPractice(){$('#pg').innerHTML=EX.map((e,i)=>`<div class="card ex t${i%6}"><div class="eh"><span class="ib"><svg class="i" viewBox="0 0 24 24">${e[4]}</svg></span><div><h3>${esc(e[0])}</h3><div class="meta"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${esc(e[1])}</div></div></div><p>${esc(e[2])}</p><div class="prm">“${esc(e[3])}”</div><footer><button class="gbtn" data-ex="${i}">Use prompt <svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></footer></div>`).join('')}
 function addInf(e,c){inf.unshift({t:fmt(state.live.elapsed),e,c:c||'—'});inf=inf.slice(0,8)}
-async function toggle(){if(sessionBusy)return;sessionBusy=true;const L=state.live;try{if(L.running){L.running=false;clearInterval(tH);renderLive();renderFusion();await sessionRequest('pause');addInf('Session paused')}else{
+async function toggle(){if(sessionBusy)return;sessionBusy=true;const L=state.live;try{if(L.running){L.running=false;lastStepAt=0;lastStepLabel=null;clearInterval(tH);renderLive();renderFusion();await sessionRequest('pause');addInf('Session paused')}else{
 if(!state.connected){renderLive();toast('Connect the ESP32 over USB before starting a session.');return}
 if(!L.elapsed)sessionCueBaseline=deviceTelemetry&&Date.now()-lastDeviceReading<5000&&Number.isFinite(deviceTelemetry.haptic_cues)?deviceTelemetry.haptic_cues:null;
-await sessionRequest('start');L.running=true;L.startedAt=Date.now()-L.elapsed*1000;clearInterval(tH);tH=setInterval(()=>{L.elapsed=Math.floor((Date.now()-L.startedAt)/1000);if(L.target&&L.elapsed>=L.target){endSession(true);return}renderLive()},500);addInf('Session started')}renderLive();renderFusion();save()}catch(e){toast(e.message)}finally{sessionBusy=false}}
-async function endSession(auto){if(sessionBusy)return;sessionBusy=true;const L=state.live;disarm();L.running=false;clearInterval(tH);renderLive();renderFusion();try{await sessionRequest('end')}catch(e){toast('Connection lost; coaching will mute when its lease expires.')}finally{sessionBusy=false}if(L.elapsed<5){resetLive();renderLive();save();toast('Too short to save. Speak for at least 5 seconds.');return}const fpm=L.total/(L.elapsed/60);state.sessions++;
+await sessionRequest('start');awaitingFinalScore=false;finalScore=null;lastStepAt=0;lastStepLabel=null;L.running=true;L.startedAt=Date.now()-L.elapsed*1000;clearInterval(tH);tH=setInterval(()=>{L.elapsed=Math.floor((Date.now()-L.startedAt)/1000);if(L.target&&L.elapsed>=L.target){endSession(true);return}renderLive()},500);addInf('Session started')}renderLive();renderFusion();save()}catch(e){toast(e.message)}finally{sessionBusy=false}}
+async function endSession(auto){if(sessionBusy)return;sessionBusy=true;const L=state.live;disarm();L.running=false;awaitingFinalScore=true;finalRequestedAt=lastFusionAt;lastStepAt=0;lastStepLabel=null;clearInterval(tH);renderLive();renderFusion();try{await sessionRequest('end')}catch(e){toast('Connection lost; coaching will mute when its lease expires.')}finally{sessionBusy=false}if(L.elapsed<5){resetLive();renderLive();save();toast('Too short to save. Speak for at least 5 seconds.');return}const fpm=L.total/(L.elapsed/60);state.sessions++;
 resetLive();renderLive();save();toast(`${auto?'Time is up. ':''}Session saved in this browser · ${fpm.toFixed(1)} fillers / min`)}
-function resetLive(p=DP,t=0){clearInterval(tH);state.live={...structuredClone(DEF.live),prompt:p,target:t};sessionCueBaseline=null;inf=[]}
+function resetLive(p=DP,t=0){clearInterval(tH);lastStepAt=0;lastStepLabel=null;state.live={...structuredClone(DEF.live),prompt:p,target:t};sessionCueBaseline=null;inf=[]}
 const ROT_PROMPTS=[DP,CALP,...EX.map(e=>e[3])];
 let rotIdx=0,rotTimer=null;
 function flashPrompt(){const pb=$('#livePromptBar');if(pb){pb.classList.add('fresh');setTimeout(()=>pb.classList.remove('fresh'),1200)}}
@@ -1020,6 +1020,7 @@ function deviceDisconnected(){
   if(calibrationState==='requested'||calibrationState==='progress'){calibrationState='error';calibrationMessage='Device disconnected during adaptation. Reconnect and try again.'}
   devicePace = null; deviceBasePace = null; deviceHasBase = false; devicePaceCal = false; devicePacePct = 0; deviceLevel = 0; deviceCounts = {uh:0,um:0}; deviceAdapted = false; deviceTelemetry = null;clearSpeechStatus();
   if (state.live.running) { state.live.running = false; clearInterval(tH); addInf('ESP32 disconnected'); }
+  lastStepAt=0;lastStepLabel=null;
   E.clear(); lastShellKey=''; renderShell(); if(state.route==='live')renderLive(); renderTelemetry(); if (state.route === 'voice') renderVoice();
 }
 setInterval(() => { const disconnectMs = cwEnrolling ? 60000 : (calibrationState==='progress'?60000:4000); if (state.connected && Date.now() - lastDeviceReading > disconnectMs) deviceDisconnected(); if(Date.now()-lastFusionAt>=3000)renderFusion(); }, 1000);
@@ -1106,8 +1107,11 @@ liveEvents.onmessage = event => {
   devicePacePct = Number.isFinite(d.pace_pct) ? d.pace_pct : 0;
   // Firmware exposes classifier probabilities, not raw amplitude; use voice presence only.
   deviceLevel = Number.isFinite(d.probs[0]) ? Math.max(0,Math.min(1,1-d.probs[0])) : 0;
-  // Seconds of silence vs speech (uh/um count as speech) from the board's own labels.
-  {const now=Date.now(),L=state.live;if(L.running&&lastStepAt){L.time[d.label==='silence'?'silence':'speech']+=Math.min(now-lastStepAt,1000)/1000}lastStepAt=now}
+  // Attribute each bounded interval to the previous board label; skip gaps and paused time.
+  {const L=state.live,now=performance.now();if(L.running){
+    if(lastStepAt&&lastStepLabel&&now>=lastStepAt&&now-lastStepAt<=1000)L.time[lastStepLabel]+=(now-lastStepAt)/1000;
+    lastStepAt=now;lastStepLabel=d.label==='silence'?'silence':'speech';
+  }else{lastStepAt=0;lastStepLabel=null}}
   deviceTelemetry = d;
   const cEl=$('#slCorrStatus'); if(cEl) cEl.textContent=`Active (${Number.isFinite(d.corr)?d.corr:0} applied)`;
   const pEl=$('#slPredStatus'); if(pEl) pEl.textContent=`${Number.isFinite(d.pred_upd)?d.pred_upd:0} updates`;

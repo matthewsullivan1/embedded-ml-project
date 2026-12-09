@@ -1,5 +1,9 @@
 import ast
 import subprocess
+import sys
+import threading
+import time
+from types import SimpleNamespace
 
 from html.parser import HTMLParser
 from pathlib import Path
@@ -151,7 +155,7 @@ if __name__ == "__main__":
     test_device_readouts_have_full_confidence_and_offline_state()
     test_live_controls_and_calibration_feedback_are_present()
 
-def test_pace_card_shows_live_and_final_combined_score():
+def test_pace_card_only_shows_board_final_score_after_end():
     html = HTML.read_text(encoding="utf-8")
     card = html.split('class="card baseline-card"', 1)[1].split('id="stage"', 1)[0]
     session = html.split('id="sessionCard"', 1)[1].split('<div class="ctl">', 1)[0]
@@ -159,9 +163,56 @@ def test_pace_card_shows_live_and_final_combined_score():
         assert element in card, "Pace and score sit side by side above the workspace"
         assert element not in session, "Score no longer duplicates inside Current session"
     assert 'id="cV"' in card and 'Pace' in card
+    assert 'if(awaitingFinalScore&&f?.score?.final&&lastFusionAt>finalRequestedAt)finalScore=f.score' in html
     assert "Number.isFinite(sc?.combined)?sc.combined:'—'" in html
-    assert "sc?.final?'Final score':'Score'" in html
     assert "`Speech ${sc?.speech??'—'} · Body ${sc?.body??'—'}`" in html
+    assert 'awaitingFinalScore=true' in html and 'awaitingFinalScore=false;finalScore=null' in html
+
+
+def test_speech_and_vision_workspaces_match_height_without_redundant_vision_badges():
+    html = HTML.read_text(encoding="utf-8")
+    assert '.live .stage,.live #visionCard{height:450px}' in html
+    assert '.live #visionCard .vision-viewport{flex:1;min-height:0;aspect-ratio:auto}' in html
+    assert 'id="visTxt"' not in html and 'id="visionPill"' not in html
+    assert 'id="visionStatus"' in html and 'id="visionOfflineMask"' in html
+    assert "$('#visTxt')" not in html and "$('#visionPill')" not in html
+
+
+def test_silence_and_speech_time_uses_prior_label_and_resets_on_pause():
+    html = HTML.read_text(encoding="utf-8")
+    assert 'let lastStepAt=0,lastStepLabel=null' in html
+    assert "L.time[lastStepLabel]+=" in html
+    assert "lastStepLabel=d.label==='silence'?'silence':'speech'" in html
+    assert 'lastStepAt=0;lastStepLabel=null' in html
+    assert 'performance.now()' in html
+
+
+def test_skeleton_overlay_tracks_contained_camera_image():
+    html = HTML.read_text(encoding="utf-8")
+    assert "img.naturalWidth" in html and "img.naturalHeight" in html
+    assert "ctx.translate((canvasW-w)/2,(canvasH-h)/2)" in html
+
+def test_skeleton_uses_the_frame_that_was_analyzed():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from live_dashboard import CoachHub
+    hub = CoachHub.__new__(CoachHub)
+    hub.lock = threading.RLock()
+    hub.frame_cond = threading.Condition()
+    hub.latest_jpg = b"newer camera frame"
+    hub.frame_seq = 12
+    hub.frame_at = time.monotonic()
+    hub.pose_jpg = b"analyzed frame"
+    hub.pose_frame_seq = 11
+    hub.pose_frame_at = time.monotonic()
+    hub.pose = SimpleNamespace(snapshot=lambda: {"status": "ready", "person_present": True})
+    hub.engine = SimpleNamespace(snapshot=lambda: {})
+    with hub.lock:
+        snapshot = hub._snapshot_locked()
+    assert snapshot["frame_seq"] == 11
+    assert hub.get_latest_frame(expected_seq=11) == (b"analyzed frame", 11)
+    assert hub.get_latest_frame(expected_seq=12) == (None, 0)
+    html = HTML.read_text(encoding="utf-8")
+    assert "renderedFrameSeq===seq" in html
 
 
 def test_header_greeting_removed_and_prompt_centered_beside_practice():
