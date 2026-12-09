@@ -18,6 +18,19 @@ TfLiteTensor* g_inputTensor = nullptr;
 TfLiteTensor* g_probsTensor = nullptr;
 TfLiteTensor* g_preFillerTensor = nullptr;
 TfLiteTensor* g_embeddingTensor = nullptr;
+
+uint32_t computeModelFingerprint(const unsigned char* data, size_t len) {
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        hash ^= static_cast<uint32_t>(data[i]);
+        hash *= 16777619u;
+    }
+    hash ^= static_cast<uint32_t>(len);
+    hash *= 16777619u;
+    hash ^= static_cast<uint32_t>((ModelRunner::kNumClasses << 16) | ModelRunner::kEmbeddingDim);
+    hash *= 16777619u;
+    return (hash == 0u) ? 1u : hash;
+}
 }  // namespace
 
 bool ModelRunner::begin() {
@@ -58,7 +71,7 @@ bool ModelRunner::begin() {
     }
 
     g_inputTensor = g_interpreter->input(0);
-    arenaUsed_ = g_interpreter->arena_used_bytes();
+
 
     const size_t expectedInputBytes =
         AudioConfig::FEATURE_FRAME_COUNT * AudioConfig::MFCC_COUNT * sizeof(float);
@@ -99,14 +112,20 @@ bool ModelRunner::begin() {
     }
 
     hasPreFillerHead_ = (g_preFillerTensor != nullptr);
+    modelFingerprint_ = computeModelFingerprint(g_model_data, g_model_data_len);
+    arenaUsed_ = g_interpreter->arena_used_bytes();
     initialized_ = true;
+    
     Serial.printf(
-        "Model ready | size: %zu bytes | arena used: %zu / %zu bytes | outputs: probs(4) + %semb(64)\n",
+        "Model ready | size: %zu bytes | fp: 0x%08lx | arena used: %zu / %zu bytes | outputs: probs(4) + %semb(64)\n",
         g_model_data_len,
+        static_cast<unsigned long>(modelFingerprint_),
         arenaUsed_,
         kTensorArenaSize,
         hasPreFillerHead_ ? "pre_filler(1) + " : ""
     );
+
+
     return true;
 }
 

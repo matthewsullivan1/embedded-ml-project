@@ -20,6 +20,7 @@ void SpeechCoach::reset() {
     fillerCooldownSteps_ = 0;
     fillerStreak_ = 0;
     earlyWarnCooldownSteps_ = 0;
+    highRiskStreak_ = 0;
     prevFillerSoftProb_ = 0.0f;
     smoothedRisk_ = 0.0f;
     smoothedExpress_ = 55.0f;
@@ -56,7 +57,9 @@ CoachSnapshot SpeechCoach::update(
     const float probs[ModelRunner::kNumClasses],
     float preFillerProb,
     bool hasPreFillerHead,
-    float stepSec
+    float stepSec,
+    bool observationMode,
+    bool suppressFillerEvent
 ) {
     float energy = 0.0f;
     float flux = 0.0f;
@@ -71,18 +74,30 @@ CoachSnapshot SpeechCoach::update(
     const float conf = probs[bestIdx];
 
     // Combined filler confidence catches split "uh" + "um" frames.
-    // Require either 2 consecutive filler frames (sustained hesitation) OR very high solo
-    // confidence so quick nasal words like "and" or "umbrella" do not falsely increment um/uh.
+    // Require clear margin over speech plus either 2 consecutive sustained frames OR very
+    // high isolated filler confidence so ordinary vowels/nasals in running speech do not
+    // falsely fire "uh"/"um". When a custom filler word matched this window, suppress CNN
+    // uh/um firing so words like "matlab" are not miscounted as "um"/"uh".
     const float combinedFiller = probs[2] + probs[3];
+    const bool fillerBeatsSpeech =
+        (probs[0] < 0.35f) && (combinedFiller >= probs[1] + kFillerSpeechMargin);
     const bool softFillerFrame =
-        (combinedFiller >= kCombinedFillerThresh) ||
-        (bestIdx == 2 && probs[2] >= kUhSoloThresh) ||
-        (bestIdx == 3 && probs[3] >= kUmSoloThresh);
+        !suppressFillerEvent && fillerBeatsSpeech && (
+            (combinedFiller >= kCombinedFillerThresh) ||
+            (bestIdx == 2 && probs[2] >= kUhSoloThresh) ||
+            (bestIdx == 3 && probs[3] >= kUmSoloThresh)
+        );
     const bool instantFillerFrame =
-        (bestIdx == 2 && probs[2] >= kUhInstantThresh) ||
-        (bestIdx == 3 && probs[3] >= kUmInstantThresh);
+        !suppressFillerEvent &&
+        (probs[0] < 0.10f) &&
+        (probs[1] <= kInstantMaxSpeechProb) && (
+            (bestIdx == 2 && probs[2] >= kUhInstantThresh) ||
+            (bestIdx == 3 && probs[3] >= kUmInstantThresh)
+        );
 
-    if (softFillerFrame) {
+    if (suppressFillerEvent) {
+        fillerStreak_ = 0;
+    } else if (softFillerFrame) {
         if (fillerStreak_ < 255) {
             fillerStreak_++;
         }
@@ -90,15 +105,15 @@ CoachSnapshot SpeechCoach::update(
         fillerStreak_ = 0;
     }
 
-    const bool isFullFiller = instantFillerFrame || (fillerStreak_ >= 2);
+    const bool isFullFiller = !suppressFillerEvent && (instantFillerFrame || (fillerStreak_ >= 2));
 
     uint8_t displayLabel = bestIdx;
     float displayConf = conf;
     if (isFullFiller) {
         displayLabel = (probs[2] >= probs[3]) ? 2 : 3;
         displayConf = fmaxf(probs[displayLabel], combinedFiller);
-    } else if (softFillerFrame && bestIdx >= 2) {
-        // Brief 1-step nasal blip (e.g. "and") stays shown as speech unless sustained
+    } else if (bestIdx >= 2) {
+        // Unconfirmed 1-step or low-margin filler blip stays shown as speech
         displayLabel = 1;
         displayConf = probs[1];
     }
@@ -121,23 +136,28 @@ CoachSnapshot SpeechCoach::update(
         pauseCountedThisStreak_ = false;
     }
 
-    // 2. De-duplicate filler events (cooldown of 3 steps ~ 0.72s prevents counting 1 filler 4 times)
+    // 2. De-duplicate filler events (~1.2s cooldown prevents counting one filler twice,
+    //    and suppresses trailing uh/um blips right after a custom filler word match)
     if (fillerCooldownSteps_ > 0) {
         fillerCooldownSteps_--;
     }
     bool uhEvent = false;
     bool umEvent = false;
-    if (isFullFiller && fillerCooldownSteps_ == 0) {
+    if (suppressFillerEvent) {
+        if (fillerCooldownSteps_ < kFillerCooldownSteps) {
+            fillerCooldownSteps_ = kFillerCooldownSteps;
+        }
+    } else if (isFullFiller && fillerCooldownSteps_ == 0) {
         uhEvent = (displayLabel == 2);
         umEvent = (displayLabel == 3);
-        fillerCooldownSteps_ = 3;
+        fillerCooldownSteps_ = kFillerCooldownSteps;
     }
 
     // 3. Speaker's recent baseline spectral flux during steady speech (past 60s)
     float speechFluxSum = 0.0f;
     size_t steadySpeechCount = 0;
     for (size_t i = 0; i < count_; i++) {
-        if (history_[i].label == 1 && history_[i].probs[1] >= 0.65f) {
+        if (history_[i].steadySpeech) {
             speechFluxSum += history_[i].flux;
             steadySpeechCount++;
         }
@@ -179,21 +199,38 @@ CoachSnapshot SpeechCoach::update(
         }
     }
 
-    // Smooth with EMA so the hesitation meter glides instead of jumping frame-to-frame
-    smoothedRisk_ = 0.55f * smoothedRisk_ + 0.45f * instantRisk;
+    // Smooth over ~3-4 seconds (tau ~ 1.6s at 0.24s step) so coaching cues respond to
+    // persistent hesitation trends rather than noisy single-frame spikes.
+    if (isVoiced && !isFullFiller) {
+        smoothedRisk_ = 0.84f * smoothedRisk_ + 0.16f * instantRisk;
+    } else if (!isVoiced) {
+        smoothedRisk_ *= 0.90f;
+    }
+
+    if (!isFullFiller && isVoiced && smoothedRisk_ >= kEarlyWarnThresh) {
+        if (highRiskStreak_ < 255) {
+            highRiskStreak_++;
+        }
+    } else {
+        highRiskStreak_ = 0;
+    }
 
     if (earlyWarnCooldownSteps_ > 0) {
         earlyWarnCooldownSteps_--;
     }
     bool earlyWarnEvent = false;
-    if (!isFullFiller && smoothedRisk_ >= kEarlyWarnThresh && earlyWarnCooldownSteps_ == 0) {
+    if (!observationMode &&
+        !isFullFiller &&
+        highRiskStreak_ >= kEarlyWarnPersistSteps &&
+        earlyWarnCooldownSteps_ == 0) {
         earlyWarnEvent = true;
-        earlyWarnCooldownSteps_ = 6;  // ~1.4s cooldown
+        earlyWarnCooldownSteps_ = kEarlyWarnCooldownSteps;  // ~12s cooldown
+        highRiskStreak_ = 0;
     }
 
     // 5. Append step to the 60-second rolling ring buffer
     StepRecord rec{};
-    memcpy(rec.probs, probs, sizeof(rec.probs));
+    rec.steadySpeech = (displayLabel == 1 && probs[1] >= 0.65f);
     rec.label = displayLabel;
     rec.energy = energy;
     rec.flux = flux;
@@ -230,7 +267,7 @@ CoachSnapshot SpeechCoach::update(
             voicedSteps++;
         }
         // Only measure loudness/pitch expressiveness inside pure steady speech (no silence-edge drops!)
-        if (r.label == 1 && r.probs[1] >= 0.65f) {
+        if (r.steadySpeech) {
             pureSpeechSteps++;
             eSum += r.energy;
             eSqSum += r.energy * r.energy;
@@ -291,6 +328,10 @@ CoachSnapshot SpeechCoach::update(
     snap.hesitationRisk = smoothedRisk_;
     snap.earlyWarning = earlyWarnEvent;
     snap.newFillerEvent = (uhEvent || umEvent);
+    snap.ongoingFiller = isFullFiller;
+    snap.uncertainFillerFrame = (softFillerFrame && !isFullFiller);
+    snap.isVoiced = isVoiced;
+    snap.fillerStreak = fillerStreak_;
     snap.longPauseActive = (hasSpoken_ && bestIdx == 0 && silenceStreakSec_ >= kPauseAlertSec);
     snap.silenceStreakSec = silenceStreakSec_;
     snap.windowSeconds = windowSec;

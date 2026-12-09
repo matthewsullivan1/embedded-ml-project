@@ -12,6 +12,14 @@
 
 # preprocessing/
 
+## Two-board audio-visual extension
+
+See [the implementation plan](../AUDIO_VISUAL_PLAN.md) and
+[camera setup, data collection, and training](../vision_firmware/README.md).
+Live Studio accepts `--port AUDIO_PORT --vision-port VISION_PORT`; existing
+single-board use continues to work. Use `--posture-cues` only for an open-posture
+exercise. Missing camera/model results do not disable audio coaching.
+
 # scripts/
 
 # tests/

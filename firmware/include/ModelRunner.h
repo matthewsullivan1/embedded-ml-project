@@ -9,7 +9,7 @@ class ModelRunner {
 public:
     static constexpr size_t kNumClasses = 4;
     static constexpr size_t kEmbeddingDim = 64;
-    static constexpr size_t kTensorArenaSize = 96 * 1024;
+    static constexpr size_t kTensorArenaSize = 64 * 1024;
     static constexpr const char* kClassNames[kNumClasses] = {
         "silence", "speech", "uh", "um"
     };
@@ -26,9 +26,11 @@ public:
 
     bool hasPreFillerHead() const { return hasPreFillerHead_; }
     size_t arenaUsedBytes() const;
+    uint32_t modelFingerprint() const { return modelFingerprint_; }
 
 private:
     bool initialized_ = false;
     bool hasPreFillerHead_ = false;
     size_t arenaUsed_ = 0;
+    uint32_t modelFingerprint_ = 0;
 };
