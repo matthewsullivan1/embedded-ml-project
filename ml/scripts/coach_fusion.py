@@ -43,6 +43,8 @@ class CoachFusion:
     CUE_S = 4.0
     COOLDOWN_S = 12.0
     MIN_CONFIDENCE = 0.8
+    ALERT_ONSET_S = 1.0   # bad posture must hold this long before the light blinks
+    SPEECH_HOLD_S = 1.5   # keep blinking through short pauses between words
 
     def __init__(self, posture_cues=False, clock=time.monotonic):
         self.clock = clock
@@ -62,6 +64,8 @@ class CoachFusion:
         self.pose = None
         self.pose_at = float("-inf")
         self.pose_seq = -1
+        self.speech_at = float("-inf")
+        self.bad_since = None
 
     def set_session(self, active):
         if self.session_active != active:
@@ -112,6 +116,8 @@ class CoachFusion:
             self.last_cue = float("-inf")
         self.audio = dict(packet)
         self.audio_at = self.clock()
+        if packet["label"] != "silence":
+            self.speech_at = self.audio_at
         if packet.get("label") == "silence" or packet.get("obs", True):
             self._clear_cue()
 
@@ -141,6 +147,25 @@ class CoachFusion:
             self.samples = 1 if candidate else 0
         elif candidate:
             self.samples += 1
+
+    def posture_alert(self):
+        """True while the speaker is talking in a live session and posture is off."""
+        now = self.clock()
+        pose = self.pose if self.pose and now - self.pose_at <= self.STALE_S else None
+        speaking = (self.session_active and self.audio is not None
+                    and now - self.audio_at <= self.STALE_S and not self.audio.get("obs", True)
+                    and now - self.speech_at <= self.SPEECH_HOLD_S)
+        bad = bool(speaking and pose and pose.get("status") == "ready" and (
+            not pose.get("person_present")
+            or (pose.get("geometry_ready") and (
+                (pose.get("calibrated") and pose.get("slouching"))
+                or pose.get("uneven_shoulders") or pose.get("turned_away")))))
+        if not bad:
+            self.bad_since = None
+            return False
+        if self.bad_since is None:
+            self.bad_since = now
+        return now - self.bad_since >= self.ALERT_ONSET_S
 
     def vision_compatible(self):
         return bool(self.vision and self.vision.get("preprocessing")

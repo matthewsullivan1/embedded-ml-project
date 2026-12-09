@@ -17,6 +17,7 @@ def main():
                      ("PersonalAdapter", "PersonalPredictor", "OutcomeMatcher", "SpeechCoach", "CustomFillerDetector")]
                     + ["firmware/test/test_self_learning.cpp"],
         "coaching_gate": ["firmware/test/test_coaching_gate.cpp"],
+        "posture_alert": ["firmware/test/test_posture_alert.cpp"],
     }
     with tempfile.TemporaryDirectory(prefix="coach-checks-") as directory:
         for name, sources in suites.items():

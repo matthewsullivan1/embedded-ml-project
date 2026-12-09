@@ -136,3 +136,31 @@ def test_expired_browser_heartbeat_mutes_and_profile_change_resets_pose():
             assert not hub.pose.snapshot()["calibrated"]
         finally:
             hub.close()
+
+
+def test_posture_light_follows_pose_on_audio_board():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        clock_val = [0.0]
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        hub.engine.clock = lambda: clock_val[0]
+        speech = dict(type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
+                      profile="user1", obs=False, session_control=1)
+        pose = dict(status="ready", person_present=True, geometry_ready=True, calibrated=True,
+                    slouching=True, uneven_shoulders=False, turned_away=False)
+        try:
+            hub._audio_packet(speech)
+            assert hub.session_action("start", "test-client")[0]
+            for seq, at in enumerate((0.0, 1.2), start=1):
+                clock_val[0] = at
+                hub._audio_packet(speech)
+                hub.engine.ingest_pose(pose, at, seq)
+                hub.tick_once()
+            assert {"coach_session": 1, "posture_alert": 1} in hub.audio.commands
+            assert hub.vision.commands == []
+            hub.engine.ingest_pose({**pose, "slouching": False}, 1.3, 3)
+            hub.tick_once()  # flip is sent immediately, not on the next 0.8 s lease
+            assert hub.audio.commands[-1] == {"coach_session": 1, "posture_alert": 0}
+        finally:
+            hub.close()

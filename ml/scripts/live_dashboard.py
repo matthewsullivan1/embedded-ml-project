@@ -213,6 +213,7 @@ class CoachHub:
         self.frame_seq = 0
         self.frame_at = float("-inf")
         self._last_haptic_event = None
+        self._last_posture_alert = False
         self.frame_cond = threading.Condition()
         self._pose_event = threading.Event()
         self._pending_jpg: bytes | None = None
@@ -355,10 +356,13 @@ class CoachHub:
                                and snap["session_active"] and snap["cue"] and not snap["observation_mode"])
                 if trigger:
                     self._last_haptic_event = last_ev
+                alert = snap["posture_alert"] = self.engine.posture_alert()
                 self._publish_locked(snap)
-            if now - self.last_lease >= 0.8:
-                self.audio.send_custom_word({"coach_session": int(snap["session_active"])})
+            # Posture light rides the session lease; send at once when it flips so the blink tracks posture.
+            if now - self.last_lease >= 0.8 or alert != self._last_posture_alert:
+                self.audio.send_custom_word({"coach_session": int(snap["session_active"]), "posture_alert": int(alert)})
                 self.last_lease = now
+                self._last_posture_alert = alert
             if trigger:
                 self.audio.send_command("j")
 

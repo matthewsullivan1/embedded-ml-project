@@ -414,6 +414,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 <div class="v-hud-top"><span class="v-chip" id="vCamChip">ESP32-S3 #2 · CAM</span><span class="v-chip" id="vPoseChip">Skeleton idle</span></div>
 <div class="v-tip-bar" id="poseTipBanner" data-tone="unavailable">Waiting for live video from Vision ESP32-S3...</div>
 <div class="v-offline" id="visionOfflineMask"><strong>Camera feed waiting</strong><span class="note">Connect Vision ESP32-S3 over USB to stream live video and skeleton posture coaching.</span></div></div>
+<div class="vision-actions"><button type="button" id="calPostureBtn" class="sl-btn">Set upright posture</button><button type="button" id="resetPostureBtn" class="sl-btn">Reset</button></div>
 </div>
 <div class="card coach-summary" id="visionSessionCard"><h2>Vision session <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></h2>
 <div class="session-rows">
@@ -1125,6 +1126,9 @@ liveEvents.onmessage = event => {
   if (d.filler_event && (d.label === 'uh' || d.label === 'um')) F.filler({word:d.label,confidence:d.probs[d.label === 'uh'?2:3],durMs:450,src:'ESP32'});
 };
 liveEvents.onerror = deviceDisconnected;
+// Slouch detection (and the posture light) compares against this upright reference.
+$('#calPostureBtn').onclick=()=>fetch('/vision/calibrate-posture',{method:'POST'}).then(r=>r.json()).then(d=>toast(d.message||(d.ok?'Upright posture set':'Could not set upright posture'))).catch(()=>toast('Could not set upright posture'));
+$('#resetPostureBtn').onclick=()=>fetch('/vision/reset-posture',{method:'POST'}).then(r=>r.json()).then(d=>toast(d.message||'Upright reference cleared')).catch(()=>toast('Could not clear upright reference'));
 cwRenderList();
 startPromptRotation();
 </script></body></html>

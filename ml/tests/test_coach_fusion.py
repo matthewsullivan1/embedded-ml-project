@@ -191,3 +191,67 @@ def test_companion_pose_uses_speech_dwell_opt_in_and_observation_gates():
         assert engine.snapshot()["cue"] is None
         engine.ingest_audio({**audio(), "label": "silence"})
         assert engine.snapshot()["cue"] is None
+
+
+def good_pose(**changes):
+    pose = dict(status="ready", person_present=True, geometry_ready=True, calibrated=True,
+                slouching=False, uneven_shoulders=False, turned_away=False)
+    pose.update(changes)
+    return pose
+
+
+def alert_at(engine, clock, at, pose, *, label="speech", obs=False, active=True):
+    engine.set_session(active)
+    clock.value = at
+    packet = audio()
+    packet.update(label=label, obs=obs)
+    engine.ingest_audio(packet)
+    engine.ingest_pose(pose, at, int(at * 10))
+    return engine.posture_alert()
+
+
+@pytest.mark.parametrize("bad", [
+    {"slouching": True}, {"uneven_shoulders": True}, {"turned_away": True},
+    {"person_present": False, "geometry_ready": False},
+])
+def test_posture_alert_blinks_while_bad_and_stops_when_fixed(bad):
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    assert alert_at(engine, clock, 0.0, good_pose(**bad)) is False  # needs ~1 s to filter glitches
+    assert alert_at(engine, clock, 1.0, good_pose(**bad)) is True
+    assert alert_at(engine, clock, 1.2, good_pose()) is False  # fixed: off immediately
+
+
+def test_posture_alert_ignores_uncalibrated_slouch_and_uncertain_landmarks():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    for at in (0.0, 1.0, 2.0):
+        assert alert_at(engine, clock, at, good_pose(slouching=True, calibrated=False)) is False
+        assert alert_at(engine, clock, at, good_pose(geometry_ready=False)) is False
+
+
+@pytest.mark.parametrize("gate", [{"active": False}, {"obs": True}])
+def test_posture_alert_needs_running_coaching_session(gate):
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    for at in (0.0, 1.0, 2.0):
+        assert alert_at(engine, clock, at, good_pose(slouching=True), **gate) is False
+
+
+def test_posture_alert_only_while_speaking_with_short_pause_hold():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    alert_at(engine, clock, 0.0, good_pose(slouching=True))
+    assert alert_at(engine, clock, 1.0, good_pose(slouching=True)) is True
+    assert alert_at(engine, clock, 2.0, good_pose(slouching=True), label="silence") is True  # brief pause
+    assert alert_at(engine, clock, 3.0, good_pose(slouching=True), label="silence") is False
+
+
+def test_posture_alert_off_when_pose_goes_stale():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    alert_at(engine, clock, 0.0, good_pose(slouching=True))
+    assert alert_at(engine, clock, 1.0, good_pose(slouching=True)) is True
+    clock.value = 4.0
+    engine.ingest_audio(audio())
+    assert engine.posture_alert() is False  # camera feed lost: never blink on stale pose
