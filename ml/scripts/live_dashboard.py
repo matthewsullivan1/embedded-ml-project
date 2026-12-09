@@ -400,6 +400,8 @@ class CoachHub:
                     if not self.engine.session_active or self.session_owner != owner:
                         return False, "Session is paused. Press Resume to continue."
                     self.session_heartbeat = time.monotonic()
+                elif action == "end":
+                    self.engine.end_session()
                 else:
                     self.engine.set_session(False)
                 active = self.engine.session_active

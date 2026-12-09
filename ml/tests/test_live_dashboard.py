@@ -148,3 +148,12 @@ if __name__ == "__main__":
     test_only_firmware_filler_events_create_bubbles()
     test_device_readouts_have_full_confidence_and_offline_state()
     test_live_controls_and_calibration_feedback_are_present()
+
+def test_session_card_shows_live_and_final_combined_score():
+    html = HTML.read_text(encoding="utf-8")
+    card = html.split('id="sessionCard"', 1)[1].split('<div class="ctl">', 1)[0]
+    for element in ('id="mS"', 'id="scoreTitle"', 'id="scoreSub"'):
+        assert element in card
+    assert "Number.isFinite(sc?.combined)?sc.combined:'—'" in html
+    assert "sc?.final?'Final score':'Score'" in html
+    assert "`Speech ${sc?.speech??'—'} · Body ${sc?.body??'—'}`" in html

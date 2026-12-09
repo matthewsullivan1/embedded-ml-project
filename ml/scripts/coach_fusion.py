@@ -45,6 +45,8 @@ class CoachFusion:
     MIN_CONFIDENCE = 0.8
     ALERT_ONSET_S = 1.0   # bad posture must hold this long before the light blinks
     SPEECH_HOLD_S = 1.5   # keep blinking through short pauses between words
+    SCORE_MIN_S = 3.0     # don't show a score until this much speaking time is measured
+    SCORE_MAX_DT = 0.5    # a stalled tick can't add more than this
 
     def __init__(self, posture_cues=False, clock=time.monotonic):
         self.clock = clock
@@ -66,11 +68,26 @@ class CoachFusion:
         self.pose_seq = -1
         self.speech_at = float("-inf")
         self.bad_since = None
+        self.ended = False
+        self._reset_score()
 
     def set_session(self, active):
         if self.session_active != active:
             self._clear_cue()
+            self.score_at = None  # no credit for time spent paused
+        if active and self.ended:
+            self._reset_score()
+            self.ended = False
         self.session_active = active
+
+    def end_session(self):
+        """Stop coaching and freeze the score as the session's final score."""
+        self.set_session(False)
+        self.ended = True
+
+    def _reset_score(self):
+        self.score_at = None
+        self.speech_s = self.fluency_sum = self.body_s = self.body_good_s = 0.0
 
     def ingest_pose(self, packet, captured_at, seq):
         if seq <= self.pose_seq:
@@ -148,18 +165,48 @@ class CoachFusion:
         elif candidate:
             self.samples += 1
 
+    def _speaking(self, now):
+        return (self.session_active and self.audio is not None
+                and now - self.audio_at <= self.STALE_S and now - self.speech_at <= self.SPEECH_HOLD_S)
+
+    def _good_position(self, now):
+        """True/False for a usable fresh pose; None when the camera can't tell."""
+        pose = self.pose if self.pose and now - self.pose_at <= self.STALE_S else None
+        if not pose or pose.get("status") != "ready":
+            return None
+        if not pose.get("person_present"):
+            return False
+        if not pose.get("geometry_ready"):
+            return None
+        return not ((pose.get("calibrated") and pose.get("slouching"))
+                    or pose.get("uneven_shoulders") or pose.get("turned_away"))
+
+    def _score_tick(self, now):
+        if self.score_at is not None and self._speaking(now):
+            dt = min(max(now - self.score_at, 0.0), self.SCORE_MAX_DT)
+            if finite_number(self.audio.get("fluency")):
+                self.speech_s += dt
+                self.fluency_sum += self.audio["fluency"] * dt
+            good = self._good_position(now)
+            if good is not None:
+                self.body_s += dt
+                self.body_good_s += dt if good else 0.0
+        self.score_at = now if self.session_active else None
+
+    def _score(self):
+        speech = self.fluency_sum / self.speech_s if self.speech_s >= self.SCORE_MIN_S else None
+        body = 100.0 * self.body_good_s / self.body_s if self.body_s >= self.SCORE_MIN_S else None
+        both = speech is not None and body is not None
+        return {"speech": None if speech is None else round(speech),
+                "body": None if body is None else round(body),
+                "combined": round(0.5 * speech + 0.5 * body) if both else None,
+                "final": self.ended}
+
     def posture_alert(self):
         """True while the speaker is talking in a live session and posture is off."""
         now = self.clock()
-        pose = self.pose if self.pose and now - self.pose_at <= self.STALE_S else None
-        speaking = (self.session_active and self.audio is not None
-                    and now - self.audio_at <= self.STALE_S and not self.audio.get("obs", True)
-                    and now - self.speech_at <= self.SPEECH_HOLD_S)
-        bad = bool(speaking and pose and pose.get("status") == "ready" and (
-            not pose.get("person_present")
-            or (pose.get("geometry_ready") and (
-                (pose.get("calibrated") and pose.get("slouching"))
-                or pose.get("uneven_shoulders") or pose.get("turned_away")))))
+        bad = (self._speaking(now) and not self.audio.get("obs", True)
+               and self._good_position(now) is False)
         if not bad:
             self.bad_since = None
             return False
@@ -199,6 +246,7 @@ class CoachFusion:
 
     def snapshot(self):
         now = self.clock()
+        self._score_tick(now)
         audio_ready = self.audio is not None and now - self.audio_at <= self.STALE_S
         vision_fresh = self.vision is not None and now - self.vision_at <= self.STALE_S
         status = self.vision["status"] if vision_fresh else "disconnected"
@@ -241,4 +289,5 @@ class CoachFusion:
             "message": messages.get(self.active_cue, "No combined cue"),
             "alignment": "host-arrival-minus-capture-age",
             "events": list(self.events),
+            "score": self._score(),
         }

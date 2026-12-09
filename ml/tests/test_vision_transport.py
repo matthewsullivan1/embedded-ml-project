@@ -169,3 +169,21 @@ def test_posture_light_follows_pose_on_camera_board():
             assert hub.vision.commands.count(("posture", False)) == 1  # idle: nothing more sent
         finally:
             hub.close()
+
+
+def test_end_session_freezes_final_score_but_pause_does_not():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        try:
+            hub._audio_packet(dict(type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
+                                   profile="user1", obs=False, session_control=1, fluency=70.0))
+            assert hub.session_action("start", "test-client")[0]
+            assert hub.session_action("pause", "test-client")[0]
+            assert hub.engine.snapshot()["score"]["final"] is False
+            assert hub.session_action("start", "test-client")[0]
+            assert hub.session_action("end", "test-client")[0]
+            assert hub.engine.snapshot()["score"]["final"] is True
+        finally:
+            hub.close()

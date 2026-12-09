@@ -395,6 +395,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 <div class="session-row"><span class="session-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4"/></svg></span><span class="session-label">Fillers<small>Detected</small></span><strong id="mF">0</strong></div>
 <div class="session-row"><span class="session-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a8 8 0 0 1 16 0M12 17l4-5"/></svg></span><span class="session-label">Rate<small>Fillers per minute</small></span><strong id="mR">0.0</strong></div>
 <div class="session-row"><span class="session-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="6" height="16" rx="2"/><path d="M5 8v8M19 8v8"/></svg></span><span class="session-label">Device cues<small>Reported haptic / LED pulses</small></span><strong id="mH">—</strong></div>
+<div class="session-row"><span class="session-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span><span class="session-label"><span id="scoreTitle">Score</span><small id="scoreSub">Speech — · Body —</small></span><strong id="mS">—</strong></div>
 </div><p class="note" id="sessionState">No session started yet.</p>
 <div class="ctl"><div class="session-intro"><span id="connectionHelp" class="connection-help" role="status">Connect the ESP32 over USB before starting a session.</span></div><button id="go" class="pbtn" aria-keyshortcuts="Space" title="Space" disabled>Start session</button><div class="two"><button id="end" class="gbtn" disabled>End session</button><button id="infBtn" class="gbtn" aria-expanded="false" aria-controls="infP">Live inference</button></div></div></div>
 <div class="extra">
@@ -658,6 +659,8 @@ function drawPoseSkeleton(pose){
 }
 function renderFusion(){
  const f=Date.now()-lastFusionAt<3000?fusionTelemetry:null;
+ // 50/50 speech fluency + % of speaking time in good position, measured by the server.
+ const sc=f?.score;$('#mS').textContent=Number.isFinite(sc?.combined)?sc.combined:'—';$('#scoreTitle').textContent=sc?.final?'Final score':'Score';$('#scoreSub').textContent=`Speech ${sc?.speech??'—'} · Body ${sc?.body??'—'}`;
  const enabled=f&&f.session_active&&f.audio_ready&&!f.observation_mode&&state.live.running;
  const status=f?.vision_status||'disconnected';
  const connected=status!=='disconnected';
