@@ -115,10 +115,12 @@ def test_device_readouts_have_full_confidence_and_offline_state():
     patterns = live.split('id="patternsCard"', 1)[1].split('id="stage"', 1)[0]
     assert 'id="trendCard"' in patterns and 'id="trendLabel"' in patterns
     assert 'Per = personal' in patterns
-    assert 'counts:{um:0,uh:0,er:0,like:0,per:0}' in html
+    assert 'counts:{um:0,uh:0,per:0},time:{silence:0,speech:0}' in html
     assert "bucket=Object.hasOwn(L.counts,word)?word:'per'" in html
     assert "d.custom_filler" in html and "d.filler_event && (d.label === 'uh' || d.label === 'um')" in html
     assert "const available=k==='um'||k==='uh'||enrolled||personal||v>0" in html
+    assert "['um','uh','silence','speech','per']" in html, "Silence and Speech replace Er and Like"
+    assert "d.label==='silence'?'silence':'speech'" in html, "Seconds come from the board's own labels"
 
 
 def test_live_controls_and_calibration_feedback_are_present():
@@ -160,3 +162,18 @@ def test_pace_card_shows_live_and_final_combined_score():
     assert "Number.isFinite(sc?.combined)?sc.combined:'—'" in html
     assert "sc?.final?'Final score':'Score'" in html
     assert "`Speech ${sc?.speech??'—'} · Body ${sc?.body??'—'}`" in html
+
+
+def test_header_greeting_removed_and_prompt_centered_beside_practice():
+    html = HTML.read_text(encoding="utf-8")
+    assert "Find your voice" not in html and 'id="hi"' not in html and "$('#hi')" not in html
+    bar = html.split('<header class="side">', 1)[1].split("</header>", 1)[0]
+    assert 'id="livePromptBar"' in bar and 'id="sessionPrompt"' in bar
+    assert bar.index('data-route="practice"') < bar.index('id="livePromptBar"')
+    assert ".side .live-prompt{justify-self:center" in html
+
+
+def test_patterns_and_score_cards_are_equal_and_compact():
+    html = HTML.read_text(encoding="utf-8")
+    assert 'grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"patterns pace"' in html
+    assert ".live #patternsCard,.live .baseline-card{min-height:0;padding:12px 18px;align-self:stretch}" in html

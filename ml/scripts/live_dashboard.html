@@ -245,14 +245,15 @@ main{margin:0 12px 12px;padding:22px 24px 26px;border-radius:28px;background:#ff
 .rs{grid-area:side;gap:12px}.rs>.card{background:#fff;border:1px solid var(--line);box-shadow:none}.rs>.card:first-child{background:linear-gradient(145deg,var(--peri),var(--peri-light))}.vision-viewport{border:1px solid var(--line);border-radius:18px;aspect-ratio:16/9;background:radial-gradient(60% 60% at 50% 45%,rgba(185,201,247,.35),#edf0f6);margin-bottom:12px}.vision-viewport img{object-fit:cover}.v-chip{background:rgba(255,255,255,.86);border:1px solid var(--line);color:var(--ink);font:500 11px var(--f)}.v-tip-bar{background:rgba(255,255,255,.9);border:1px solid var(--line);color:var(--ink)}.v-offline{color:var(--ink)}.vision-actions,.sl-btns{gap:7px}.sl-btn{height:38px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font-size:13px}.sl-btn:hover:not(:disabled){background:var(--surface);color:var(--ink)}.sl-btn.on{background:var(--navy);border-color:var(--navy);color:#fff}.v-edge-box{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px}.v-metric output{color:var(--ink)}
 .ctl{gap:10px}.pbtn{height:44px;padding:0 22px;border:0;border-radius:999px;background:var(--navy);color:#fff;box-shadow:none;text-transform:none;letter-spacing:0;font-size:13px}.pbtn:hover{background:#303030;filter:none}.gbtn{height:38px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);box-shadow:none;font-size:13px}.gbtn:hover:not(:disabled){background:var(--surface)}.gbtn[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}.gbtn.arm{background:#fde7e2;color:#a3220c;border-color:#e8472b}.inp,.sel{border:1px solid var(--line);background:#fff;box-shadow:none;color:var(--ink)}.sw span{background:#fff;border:1px solid var(--line);box-shadow:none}.sw input:checked+span{background:var(--navy);box-shadow:none}.sw input:checked+span:after{background:#fff}
 .live-prompt{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-radius:18px;background:linear-gradient(145deg,var(--cyan-light),var(--peri-light));transition:box-shadow .3s ease}
-.live-ph{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.live-ph .live-prompt{flex:1 1 360px;max-width:460px}
+.side{grid-template-columns:auto auto minmax(0,1fr) auto}
+.side .live-prompt{justify-self:center;width:min(100%,520px);padding:8px 14px}
 .live-prompt svg.i{flex:none;width:18px;height:18px;color:var(--navy);margin-top:2px}
 .live-prompt .lb{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);margin-bottom:3px}
 .live-prompt .lb small{text-transform:none;letter-spacing:0;font-size:10px}
 .live-prompt strong{font:500 14px/1.3 var(--f);letter-spacing:-.005em;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .live-prompt.fresh{box-shadow:0 0 0 3px var(--cyan)}
-@media(max-width:1180px){.live-ph{flex-direction:column;align-items:stretch}.live-ph .live-prompt{flex:none;max-width:none;width:100%}}
+@media(max-width:1180px){.side{grid-template-columns:auto 1fr auto}.side .live-prompt{grid-column:1/-1;grid-row:2;width:100%}}
+@media(max-width:860px){.side .live-prompt{display:none}}
 @media(max-width:860px){.live-prompt{padding:12px 14px}}
 .pat,.base,.ctl2{background:#fff}.ex{border:1px solid var(--line);box-shadow:none}.ex .gbtn{background:var(--navy);color:#fff;border:0}.ex.rec{background:linear-gradient(145deg,var(--cyan),var(--cyan-light));box-shadow:none;color:var(--ink)}.ex p,.ex.rec p{color:var(--mute)}.ex .ib{background:rgba(255,255,255,.72);color:var(--ink)}#toast{background:var(--navy);color:#fff;box-shadow:0 12px 30px rgba(23,23,23,.18)}
 /* Keep unavailable states readable on the light reference surface. */
@@ -312,7 +313,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 @media(max-width:860px){body{padding:0}.app{height:100dvh;border-radius:0}.logo,.sf{display:none}.side{position:fixed;z-index:50;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));display:block;padding:5px;border-radius:27px;background:rgba(255,255,255,.92);backdrop-filter:blur(18px);box-shadow:0 12px 40px rgba(23,23,23,.16)}.ni{height:52px;flex-direction:column;font-size:11px}.ni.on svg{width:22px;height:22px;padding:2px}main{margin:0;padding:18px 14px 104px;border-radius:24px 24px 0 0}.live,.live.offline{grid-template-columns:1fr}.stage,#visionCard,#sessionCard,#patternsCard,.baseline-card,.extra{grid-area:auto;grid-column:1/-1;grid-row:auto}.stage{min-height:360px;height:360px}.coaching-bands .risk-status-row,.coaching-bands .vision-kpi-row{grid-template-columns:repeat(2,minmax(0,1fr))}.vg{grid-template-columns:1fr}.vg .vstats{grid-column:1/-1}.pg{grid-template-columns:1fr}}
 @media(max-width:520px){.coaching-bands .risk-status-row,.coaching-bands .vision-kpi-row{grid-template-columns:1fr}.stage .tr #modePill{display:none}.session-rows{grid-template-columns:1fr 1fr}.card{padding:17px}}
 /* Audio and vision dashboard: overview, workspace, then each session. */
-.live,.live.offline{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"patterns pace" "audio video" "audio-summary video-summary";align-items:start;gap:12px}
+.live,.live.offline{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"patterns pace" "audio video" "audio-summary video-summary";align-items:start;gap:12px}
 .live .rs{display:contents}
 .live #patternsCard{grid-area:patterns;background:#fff!important}
 .live .baseline-card{grid-area:pace}
@@ -327,9 +328,9 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 @media(max-width:860px){.live #sessionCard,.live #visionSessionCard{min-height:420px}}
 
 .live .extra{grid-area:auto;grid-column:1/-1}
-.live #patternsCard,.live .baseline-card{min-height:142px;padding:15px 20px;align-self:stretch}
+.live #patternsCard,.live .baseline-card{min-height:0;padding:12px 18px;align-self:stretch}
 .live .baseline-card{display:flex;flex-direction:column}
-.live .baseline-card .mg{margin-top:auto;gap:8px}
+.live .baseline-card .mg{margin-top:4px;gap:8px}
 .live .baseline-card .big{font-size:27px}
 .live .baseline-card .score-split{font:400 11px/1.3 var(--f);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .live .baseline-card .note{font-size:11px;margin:4px 0 0}
@@ -382,13 +383,13 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 <button class="ni on" aria-current="page" data-route="live"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4"/></svg><span>Live</span></button>
 <button class="ni" aria-current="false" data-route="voice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>My Voice</span></button>
 <button class="ni" aria-current="false" data-route="practice"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/></svg><span>Practice</span></button></nav>
+<div class="live-prompt" id="livePromptBar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h4v4c0 3-2 5-4 5M14 7h4v4c0 3-2 5-4 5"/></svg><div><span class="lb">Your prompt <small>· every 30s</small></span><strong id="sessionPrompt">Tell me about something you are looking forward to this week.</strong></div></div>
 <div class="sf"><div class="dev"><b id="devDot"></b><span id="devTxt"></span></div><div class="dev"><b id="visDot" class="off"></b><span id="visTxt">VISION OFFLINE</span></div>
 <button id="prof" class="prof" aria-label="Active device profile"><span class="av" id="av">—</span><span><strong id="pn"></strong><small>Device profile</small></span></button></div></header>
 <main id="main-content">
 <section id="page-live" class="page on">
-<header class="ph live-ph"><div><span class="hi" id="hi"></span><h1>Find your voice.</h1></div><div class="live-prompt" id="livePromptBar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h4v4c0 3-2 5-4 5M14 7h4v4c0 3-2 5-4 5"/></svg><div><span class="lb">Your prompt <small>· every 30s</small></span><strong id="sessionPrompt">Tell me about something you are looking forward to this week.</strong></div></div></header>
 <div class="live">
-<div class="card" id="patternsCard"><h2>Detected patterns</h2><p class="sub">Per = personal · train Er, Like or Per in My Voice</p><div id="pats" aria-label="Detected filler types"></div><div class="pattern-trend risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div></div>
+<div class="card" id="patternsCard"><h2>Detected patterns</h2><p class="sub">Silence &amp; Speech in seconds · Per = personal word from My Voice</p><div id="pats" aria-label="Detected filler types"></div><div class="pattern-trend risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div></div>
 <div class="card baseline-card"><h2>Pace &amp; score <span class="mono" id="bV"></span></h2><p class="sub">Syllables per second · baseline <span id="bV2">—</span></p><div class="mg"><div><span class="lb">Pace</span><span class="big" id="cV">—</span></div><div><span class="lb" id="scoreTitle">Score</span><span class="big" id="mS">—</span><small class="score-split" id="scoreSub">Speech — · Body —</small></div></div><div class="cmp" hidden><i id="cF"></i><s id="cM"></s></div><p class="note" id="cN">Baseline not in USB telemetry.</p></div>
 <div class="card stage is-offline" id="stage"><canvas id="cw" aria-hidden="true"></canvas><canvas id="cc" aria-hidden="true"></canvas><div class="bar prog" id="prog" hidden><i></i></div><div class="sr" id="sr" aria-live="polite"></div><span class="tl"><i></i><span id="src">Waiting for ESP32</span></span><span class="tr"><span id="stT">00:00</span><span class="pill" id="modePill"></span></span><div class="hint" id="hint"></div><div class="offline-setup"><strong>Waiting for your device</strong><span>Connect the ESP32 over USB. If it is plugged in, close any serial monitor and restart the dashboard server.</span></div></div>
 <div class="card coach-summary" id="sessionCard"><h2>Current session <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></h2>
@@ -483,8 +484,8 @@ const EX=[['Intentional Pause','60 sec','Replace a habitual filler with a delibe
 ['Independent Speaking','5 min','Speak without cues, reflect after.','What would you like to make more time for?','<path d="M7 17L17 7M8 7h9v9"/>']];
 const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:false,threshold:5,intensity:66,endpoint:'',sessions:0,
 profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
-live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0,er:0,like:0,per:0},prompt:DP,target:0}};
-let state=load(),cwWords=[],inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,sessionCueBaseline=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
+live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0,per:0},time:{silence:0,speech:0},prompt:DP,target:0}};
+let lastStepAt=0,state=load(),cwWords=[],inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,sessionCueBaseline=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
 let fusionTelemetry=null,lastFusionAt=0,renderedFrameSeq=0,frameLoading=false,frameLoadAt=0,showSkeleton=true,showGuides=true;
 const sessionOwner=crypto.randomUUID();
 let sessionBusy=false;
@@ -496,7 +497,7 @@ setInterval(async()=>{if(!state.live.running||sessionBusy)return;try{await sessi
 window.addEventListener('pagehide',()=>{if(state.live.running)fetch('/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',owner:sessionOwner}),keepalive:true}).catch(()=>{})});
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
 const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
-const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);const legacyPersonal=Object.entries(L.counts||{}).filter(([k])=>!(k in d.live.counts)).reduce((sum,[,v])=>sum+Math.floor(num(v,0,1e5,0)),0);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};L.counts.per+=legacyPersonal;
+const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);const legacyPersonal=Object.entries(L.counts||{}).filter(([k])=>!(k in d.live.counts)).reduce((sum,[,v])=>sum+Math.floor(num(v,0,1e5,0)),0);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};L.counts.per+=legacyPersonal;L.time={silence:num(L.time?.silence,0,86400,0),speech:num(L.time?.speech,0,86400,0)};
 if(typeof o.endpoint!=='string'||!o.endpoint)o.endpoint=DEF.endpoint;return o}catch{return structuredClone(DEF)}}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}};
 const prof=()=>state.profiles.find(p=>p.id===state.active)||state.profiles[0];
@@ -508,7 +509,7 @@ function renderRoute(){state.route==='voice'?renderVoice():state.route==='live'?
 function renderShell(){const p=prof(),ok=state.connected&&!state.simulation;
 const key=`${p.name}|${ok}|${state.simulation}|${state.haptic}|${state.intensity}|${state.threshold}`;
 if(key===lastShellKey)return;lastShellKey=key;
-$('#pn').textContent=p.name;{const h=new Date().getHours();$('#hi').textContent=(h<5||h>=18?'Good evening':h<12?'Good morning':'Good afternoon')+', '+p.name.split(' ')[0]}$('#av').textContent=ini(p.name);
+$('#pn').textContent=p.name;$('#av').textContent=ini(p.name);
 $('#devDot').className=ok?'ok':state.simulation?'':'off';$('#devTxt').textContent=state.simulation?'SIMULATION':ok?'ESP32 CONNECTED':'DEVICE OFFLINE';
 $('#modePill').textContent=state.simulation?'SIMULATION ACTIVE':ok?'DEVICE LIVE':'DEVICE OFFLINE';$('#src').textContent=state.simulation?'Simulated speech':ok?'ESP32 · speech activity':'Waiting for ESP32';$('#src').title=ok?'Capsule motion reflects model voice activity, not raw microphone audio.':'';
 $('#swSim').checked=state.simulation;$('#swHap').checked=state.haptic;$('#ep').value=state.endpoint;$('#rInt').value=state.intensity;$('#intV').textContent=state.intensity+'%';$('#rThr').value=state.threshold;$('#thrV').textContent=state.threshold+' fillers'}
@@ -520,9 +521,10 @@ const T=L.target;$('#mT').textContent=fmt(L.elapsed);$('#stT').textContent=T?fmt
 const pulses=state.connected&&deviceTelemetry&&Date.now()-lastDeviceReading<5000?deviceTelemetry.haptic_cues:null;
 $('#mH').textContent=Number.isFinite(pulses)?(!L.elapsed&&!L.running?'0':sessionCueBaseline!==null&&pulses>=sessionCueBaseline?String(pulses-sessionCueBaseline):'—'):'—';
 const off=!state.connected;$('#hint').textContent=off?'Connect the ESP32 over USB to see live events.':L.running?'Keep speaking. Find your natural rhythm.':L.elapsed?'Paused. Resume when you are ready.':L.prompt===DP?'Press start to track a session. Device detections are live.':'Your prompt is ready above. Press Start session.';
-const patsKey=JSON.stringify([L.counts,cwWords.map(w=>[w.word,w.enabled])]);
-if(patsKey!==lastPatsKey){lastPatsKey=patsKey;const mx=Math.max(1,...Object.values(L.counts)),colors={um:'#70d2d5',uh:'#94aaee',er:'#a4e4e5',like:'#b9c9f7',per:'#191919'},labels={um:'Um',uh:'Uh',er:'Er',like:'Like',per:'Per'};
-$('#pats').innerHTML=Object.entries(L.counts).map(([k,v])=>{const enrolled=cwWords.some(w=>w.enabled&&String(w.word||'').toLowerCase()===(k==='per'?'':k));const personal=k==='per'&&cwWords.some(w=>w.enabled&&!['um','uh','er','like'].includes(String(w.word||'').toLowerCase()));const available=k==='um'||k==='uh'||enrolled||personal||v>0;return `<div class="pcol${available?'':' is-unavailable'}" style="--c:${colors[k]||colors.per}" title="${available?'Session detections':'Enroll this filler in My Voice to track it'}"><span class="nu">${available?v:'—'}</span><div class="tk"><i style="height:${available&&v?Math.max(8,v/mx*100):0}%"></i></div><span class="nm">${labels[k]||'Per'}</span></div>`}).join('')}
+const patsKey=JSON.stringify([L.counts,Math.round(L.time.silence),Math.round(L.time.speech),cwWords.map(w=>[w.word,w.enabled])]);
+if(patsKey!==lastPatsKey){lastPatsKey=patsKey;const mx=Math.max(1,...Object.values(L.counts)),talk=Math.max(1,L.time.silence+L.time.speech),colors={um:'#70d2d5',uh:'#94aaee',silence:'#d5dae2',speech:'#a4e4e5',per:'#191919'},labels={um:'Um',uh:'Uh',silence:'Silence',speech:'Speech',per:'Per'};
+$('#pats').innerHTML=['um','uh','silence','speech','per'].map(k=>{if(k==='silence'||k==='speech'){const t=L.time[k];return `<div class="pcol" style="--c:${colors[k]}" title="Seconds of ${k} this session"><span class="nu">${Math.round(t)}s</span><div class="tk"><i style="height:${t?Math.max(8,t/talk*100):0}%"></i></div><span class="nm">${labels[k]}</span></div>`}
+const v=L.counts[k];const enrolled=cwWords.some(w=>w.enabled&&String(w.word||'').toLowerCase()===(k==='per'?'':k));const personal=k==='per'&&cwWords.some(w=>w.enabled&&!['um','uh'].includes(String(w.word||'').toLowerCase()));const available=k==='um'||k==='uh'||enrolled||personal||v>0;return `<div class="pcol${available?'':' is-unavailable'}" style="--c:${colors[k]}" title="${available?'Session detections':'Enroll this filler in My Voice to track it'}"><span class="nu">${available?v:'—'}</span><div class="tk"><i style="height:${available&&v?Math.max(8,v/mx*100):0}%"></i></div><span class="nm">${labels[k]}</span></div>`}).join('')}
 $('#bV').textContent=devicePaceCal?`calibrating ${devicePacePct}%`:'';
 $('#bV2').textContent=devicePaceCal?`${devicePacePct}%`:deviceHasBase&&deviceBasePace!==null?deviceBasePace.toFixed(1):'—';
 $('#cV').textContent=devicePace===null?'—':devicePace.toFixed(2);
@@ -1104,6 +1106,8 @@ liveEvents.onmessage = event => {
   devicePacePct = Number.isFinite(d.pace_pct) ? d.pace_pct : 0;
   // Firmware exposes classifier probabilities, not raw amplitude; use voice presence only.
   deviceLevel = Number.isFinite(d.probs[0]) ? Math.max(0,Math.min(1,1-d.probs[0])) : 0;
+  // Seconds of silence vs speech (uh/um count as speech) from the board's own labels.
+  {const now=Date.now(),L=state.live;if(L.running&&lastStepAt){L.time[d.label==='silence'?'silence':'speech']+=Math.min(now-lastStepAt,1000)/1000}lastStepAt=now}
   deviceTelemetry = d;
   const cEl=$('#slCorrStatus'); if(cEl) cEl.textContent=`Active (${Number.isFinite(d.corr)?d.corr:0} applied)`;
   const pEl=$('#slPredStatus'); if(pEl) pEl.textContent=`${Number.isFinite(d.pred_upd)?d.pred_upd:0} updates`;
