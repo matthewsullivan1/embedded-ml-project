@@ -1,0 +1,12 @@
+{
+  "session": "Atique_train_1",
+  "participant": "Atique",
+  "preprocessing": "rgb565240-gray96-v1",
+  "frame_count": 320,
+  "class_counts": {
+    "front_facing": 80,
+    "arms_crossed": 80,
+    "turned_away": 80,
+    "unknown": 80
+  }
+}

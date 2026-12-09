@@ -1,0 +1,12 @@
+{
+  "session": "Atique_test_1",
+  "participant": "Atique",
+  "preprocessing": "rgb565240-gray96-v1",
+  "frame_count": 100,
+  "class_counts": {
+    "front_facing": 25,
+    "arms_crossed": 25,
+    "turned_away": 25,
+    "unknown": 25
+  }
+}

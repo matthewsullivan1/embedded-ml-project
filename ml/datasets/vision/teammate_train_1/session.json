@@ -1,0 +1,4 @@
+{
+  "preprocessing": "native-gray96-v1",
+  "provenance": "Historical capture before RGB565 preview migration; recorded in AUDIO_VISUAL_PLAN.md"
+}
