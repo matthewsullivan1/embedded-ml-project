@@ -220,8 +220,8 @@ details.card.confidence-details{padding:16px 18px}
 .v-offline[hidden]{display:none}
 .vision-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .vision-bars{display:grid;gap:8px;margin-bottom:12px}
-.v-metric{display:grid;grid-template-columns:92px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:12px}
-.v-metric output{text-align:right;font:500 12px var(--m);color:var(--l2)}
+.v-metric{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;align-items:center;font-size:12px}
+.v-metric output{text-align:right;font:500 12px var(--m);color:var(--l2);white-space:nowrap}
 .v-bar-good i{background:linear-gradient(90deg,#39b980,#7cf5be);box-shadow:0 0 10px rgba(110,245,181,.45)}
 .v-bar-warn i{background:linear-gradient(90deg,#d8902c,#ffd17c);box-shadow:0 0 10px rgba(246,193,111,.45)}
 .v-bar-issue i{background:linear-gradient(90deg,#d9483b,#ff8c78);box-shadow:0 0 10px rgba(255,125,107,.5)}
@@ -265,9 +265,9 @@ details.card.confidence-details{padding:16px 18px}
 <div class="v-offline" id="visionOfflineMask"><strong>Camera feed waiting</strong><span class="note">Connect Vision ESP32-S3 over USB to stream live video and skeleton posture coaching.</span></div></div>
 <div class="vision-actions"><button type="button" id="calPostureBtn" class="sl-btn">Set upright posture</button><button type="button" id="resetPostureBtn" class="sl-btn">Reset</button><button type="button" id="togSkeleton" class="sl-btn on" aria-pressed="true">Skeleton</button><button type="button" id="togGuides" class="sl-btn on" aria-pressed="true">Gesture zone</button></div>
 <div class="vision-bars">
-<div class="v-metric"><span>Posture</span><div class="bar v-bar-good" id="vPostureBar"><i></i></div><output id="vPostureOut">—</output></div>
-<div class="v-metric"><span>Hand motion</span><div class="bar v-bar-good" id="vMotionBar"><i></i></div><output id="vMotionOut">—</output></div>
-<div class="v-metric"><span>Gestures</span><div class="bar v-bar-good" id="vGestureBar"><i></i></div><output id="vGestureOut">—</output></div>
+<div class="v-metric"><span>Shoulder tilt</span><div hidden id="vPostureBar"><i></i></div><output id="vPostureOut">—</output></div>
+<div class="v-metric"><span>Hand speed</span><div hidden id="vMotionBar"><i></i></div><output id="vMotionOut">—</output></div>
+<div class="v-metric"><span>Hands</span><div hidden id="vGestureBar"><i></i></div><output id="vGestureOut">—</output></div>
 </div>
 <div class="v-edge-box"><div class="row"><span class="lb">ESP32-S3 on-device INT8 CNN</span><span class="mono" id="vCnnMode">96x96 edge</span></div><p id="visionState" class="big">Waiting for camera board</p><p class="note" id="visionDetail">Your speech coach works independently while vision is unavailable.</p></div>
 <div class="row"><span class="lb">Combined guidance</span><span class="mono" id="fusionMode">Observing</span></div><p id="fusionCue" role="status" aria-live="polite" style="margin:4px 0 8px;font-weight:500">No combined cue</p><details><summary>Recent combined cues</summary><ol id="fusionHistory"><li class="note">No cues yet.</li></ol></details></div>
@@ -332,6 +332,14 @@ profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with mo
 live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0},prompt:DP,target:0}};
 let state=load(),inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
 let fusionTelemetry=null,lastFusionAt=0,lastFusionHistory='',renderedFrameSeq=0,frameLoading=false,frameLoadAt=0,showSkeleton=true,showGuides=true;
+const sessionOwner=crypto.randomUUID();
+let sessionBusy=false;
+async function sessionRequest(action){
+ const response=await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,owner:sessionOwner})});
+ const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.message||'Session request failed');return result;
+}
+setInterval(async()=>{if(!state.live.running||sessionBusy)return;try{await sessionRequest('heartbeat')}catch(e){state.live.running=false;clearInterval(tH);renderLive();renderFusion();toast(e.message)}},2000);
+window.addEventListener('pagehide',()=>{if(state.live.running)fetch('/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',owner:sessionOwner}),keepalive:true}).catch(()=>{})});
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
 const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
 const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};
@@ -502,6 +510,7 @@ function drawPoseSkeleton(pose){
 }
 function renderFusion(){
  const f=Date.now()-lastFusionAt<3000?fusionTelemetry:null;
+ const enabled=f&&f.session_active&&f.audio_ready&&!f.observation_mode&&state.live.running;
  const status=f?.vision_status||'disconnected';
  const connected=status!=='disconnected';
  const statuses={ready:'On-device model',model_missing:'Model needed',camera_error:'Camera unavailable',model_error:'Model error',disconnected:'Not connected'};
@@ -509,6 +518,7 @@ function renderFusion(){
  $('#visionStatus').textContent=statuses[status]||'Unavailable';
  $('#visionState').textContent=status==='ready'?(names[f.vision_state]||'View uncertain'):status==='model_missing'?'Camera connected · collect training examples':'Waiting for camera observations';
  $('#visionDetail').textContent=status==='ready'?`${Number.isFinite(f.vision_confidence)?Math.round(f.vision_confidence*100)+'% confidence':'Confidence unavailable'} · ${Number.isFinite(f.inference_ms)?f.inference_ms+' ms on ESP32':'Timing unavailable'}`:'Speech feedback remains available independently.';
+ if(status==='ready'&&!f.vision_compatible)$('#visionDetail').textContent+=' · Camera preprocessing needs validation; CNN coaching disabled';
  const vDot=$('#visDot'),vTxt=$('#visTxt'),vPill=$('#visionPill'),vPillTxt=$('#visionPillTxt');
  if(vDot)vDot.className=status==='ready'?'ok':'off';
  if(vTxt)vTxt.textContent=status==='ready'?'VISION LIVE':connected?'VISION READY':'VISION OFFLINE';
@@ -536,29 +546,29 @@ function renderFusion(){
  if(vCam){vCam.textContent=status==='ready'&&Number.isFinite(f.inference_ms)?`ESP32 #2 · ${f.inference_ms}ms CNN`:'ESP32-S3 #2 · CAM';vCam.classList.toggle('ok',status==='ready')}
  if(vPose){vPose.textContent=poseReady&&Number.isFinite(pose.pose_ms)?`17-pt skeleton · ${pose.pose_ms}ms`:pose?.status==='unavailable'?'Skeleton unavailable':'Skeleton idle';vPose.classList.toggle('ok',poseReady&&pose.person_present)}
  const pCard=$('#postureCard'),gCard=$('#gestureCard'),oCard=$('#orientationCard');
- if(poseReady&&pose.person_present){
+ if(poseReady&&pose.person_present&&pose.geometry_ready){
   const pTone=pose.slouching?'elevated':(pose.uneven_shoulders||pose.arms_crossed)?'moderate':'low';
   const gTone=pose.arms_crossed?'elevated':(pose.hands_static||!pose.hands_visible)?'moderate':'low';
   const oTone=pose.turned_away?'elevated':'low';
-  if(pCard)pCard.dataset.tone=pTone;
-  if(gCard)gCard.dataset.tone=gTone;
-  if(oCard)oCard.dataset.tone=oTone;
+  if(pCard)pCard.dataset.tone=enabled?pTone:'unavailable';
+  if(gCard)gCard.dataset.tone=enabled?gTone:'unavailable';
+  if(oCard)oCard.dataset.tone=enabled?oTone:'unavailable';
   $('#postureLabel').textContent=pose.posture_label;
-  $('#postureScoreBadge').textContent=pose.posture_score+'/100';
+  $('#postureScoreBadge').textContent=pose.calibrated?'Reference set':'No reference';
   $('#postureNote').textContent=(Number.isFinite(pose.shoulder_tilt_deg)?`Shoulder tilt ${pose.shoulder_tilt_deg} deg`:'Aligned')+(pose.calibrated?' · calibrated':'');
   $('#gestureLabel').textContent=pose.gesture_label;
-  $('#gestureScoreBadge').textContent=pose.hand_energy+'% motion';
-  $('#gestureNote').textContent=pose.arms_crossed?'Uncross arms for open presence':pose.hands_static?'Move hands naturally while speaking':pose.hands_in_zone?'Hands inside chest gesture box':'Bring hands into chest gesture zone';
+  $('#gestureScoreBadge').textContent=Number.isFinite(pose.hand_speed)?pose.hand_speed+' sw/s':'—';
+  $('#gestureNote').textContent='Motion measured in shoulder widths per second';
   $('#orientationLabel').textContent=pose.orientation_label;
   $('#visionLatencyBadge').textContent=Number.isFinite(f.inference_ms)?f.inference_ms+' ms':'—';
   $('#orientationNote').textContent=`ESP32 CNN: ${names[f.vision_state]||'Uncertain'}`;
-  setMetricBar('#vPostureBar','#vPostureOut',pose.posture_score,'/100',pTone==='elevated'?'issue':pTone==='moderate'?'warn':'good');
-  setMetricBar('#vMotionBar','#vMotionOut',pose.hand_energy,'%',pose.hands_static?'warn':'good');
-  setMetricBar('#vGestureBar','#vGestureOut',pose.gesture_score,'/100',gTone==='elevated'?'issue':gTone==='moderate'?'warn':'good');
-  if(tip){tip.textContent=pose.top_tip;tip.dataset.tone=pose.issues?.length?(pose.issues[0].severity==='issue'?'elevated':'moderate'):'low'}
+  $('#vPostureOut').textContent=Number.isFinite(pose.shoulder_tilt_deg)?pose.shoulder_tilt_deg+'°':'—';
+  $('#vMotionOut').textContent=Number.isFinite(pose.hand_speed)?pose.hand_speed+' sw/s':'—';
+  $('#vGestureOut').textContent=pose.arms_crossed?'Crossed':pose.hands_visible?'Visible':'Unclear';
+  if(tip){tip.textContent=enabled&&f.cue?f.message:pose.top_tip;tip.dataset.tone=enabled&&f.cue?'moderate':'unavailable'}
  }else{
   if(pCard)pCard.dataset.tone='unavailable';if(gCard)gCard.dataset.tone='unavailable';if(oCard)oCard.dataset.tone=status==='ready'&&f.vision_state==='turned_away'?'elevated':'unavailable';
-  $('#postureLabel').textContent=hasVideo?'No speaker in view':'Waiting for video';
+  $('#postureLabel').textContent=hasVideo?(pose?.person_present?'Landmarks uncertain':'No speaker in view'):'Waiting for video';
   $('#postureScoreBadge').textContent='—';
   $('#postureNote').textContent='Head-to-shoulder & tilt geometry';
   $('#gestureLabel').textContent=hasVideo?'Waiting for speaker':'Waiting for video';
@@ -572,16 +582,13 @@ function renderFusion(){
   setMetricBar('#vGestureBar','#vGestureOut',null,'','good');
   if(tip){tip.textContent=pose?.top_tip||'Waiting for live video from Vision ESP32-S3...';tip.dataset.tone='unavailable'}
  }
- drawPoseSkeleton(poseReady?pose:null);
- const enabled=f&&f.audio_ready&&!f.observation_mode&&state.live.running;
- const poseIssue=poseReady&&pose.person_present&&Array.isArray(pose.issues)&&pose.issues.length?pose.issues[0]:null;
+ drawPoseSkeleton(poseReady?{...pose,callouts:[]}:null);
  $('#fusionMode').textContent=!state.live.running?'Session paused':f?.observation_mode?'Observation mode':'Live guidance';
- $('#fusionCue').textContent=enabled?(f.cue?f.message:(poseIssue?poseIssue.text:'No combined cue')):'No combined cue';
+ $('#fusionCue').textContent=enabled&&f.cue?f.message:'No combined cue';
  // Reuse the existing primary cue card so visual and audio cues do not compete.
- if(enabled&&f.cue){$('#feedbackLabel').textContent=f.cue==='face_audience'?'Face your audience':'Relax your arms';$('#feedbackCard').dataset.tone='moderate'}
- else if(enabled&&poseIssue){$('#feedbackLabel').textContent=poseIssue.code==='slouching'?'Lift posture':poseIssue.code==='arms_crossed'?'Uncross arms':poseIssue.code==='hands_static'?'Move hands':'Adjust posture';$('#feedbackCard').dataset.tone=poseIssue.severity==='issue'?'elevated':'moderate'}
+ if(enabled&&f.cue){$('#feedbackLabel').textContent=({face_audience:'Face your audience',open_posture:'Relax your arms',lift_posture:'Return upright',level_shoulders:'Level shoulders',natural_gesture:'Try a natural gesture'})[f.cue]||'Presentation cue';$('#feedbackCard').dataset.tone='moderate'}
  else{
-  const band=state.connected?displayState.trend.value:'Unavailable';
+  const band=enabled&&deviceTelemetry?.label!=='silence'?displayState.trend.value:'Unavailable';
   $('#feedbackLabel').textContent=band==='Elevated'?'Gentle cue':band==='Moderate'?'Subtle cue':'No cue';
   $('#feedbackCard').dataset.tone={Low:'low',Moderate:'moderate',Elevated:'elevated'}[band]||'unavailable';
  }
@@ -590,7 +597,7 @@ function renderFusion(){
  if(key!==lastFusionHistory){
   lastFusionHistory=key;const list=$('#fusionHistory');list.replaceChildren();
   if(!entries.length){const li=document.createElement('li');li.className='note';li.textContent='No cues yet.';list.append(li)}
-  for(const item of [...entries].reverse()){const li=document.createElement('li');li.textContent=item.cue==='face_audience'?'Speaking while turned away: face the audience.':'Open-posture exercise: relax your arms.';list.append(li)}
+  for(const item of [...entries].reverse()){const li=document.createElement('li');li.textContent=({face_audience:'Speaking while turned away',open_posture:'Open-posture exercise',lift_posture:'Below calibrated upright reference',level_shoulders:'Sustained shoulder tilt',natural_gesture:'Low hand motion while speaking'})[item.cue]||'Presentation cue';list.append(li)}
  }
 }
 function renderTelemetry(){
@@ -627,10 +634,10 @@ function renderTelemetry(){
 }
 function renderPractice(){$('#pg').innerHTML=EX.map((e,i)=>`<div class="card ex t${i%6} ${i?'':'rec'}"><span class="ib"><svg class="i" viewBox="0 0 24 24">${e[4]}</svg></span><h2>${e[0]}</h2><div class="meta"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${e[1]}${i?'':' · Recommended'}</div><p>${e[2]}</p><footer><button class="gbtn" data-ex="${i}">Use prompt</button></footer></div>`).join('')}
 function addInf(e,c){inf.unshift({t:fmt(state.live.elapsed),e,c:c||'—'});inf=inf.slice(0,8)}
-function toggle(){const L=state.live;if(L.running){L.running=false;clearInterval(tH);addInf('Session paused')}else{
+async function toggle(){if(sessionBusy)return;sessionBusy=true;const L=state.live;try{if(L.running){L.running=false;clearInterval(tH);renderLive();renderFusion();await sessionRequest('pause');addInf('Session paused')}else{
 if(!state.connected){renderLive();toast('Connect the ESP32 over USB before starting a session.');return}
-L.running=true;L.startedAt=Date.now()-L.elapsed*1000;clearInterval(tH);tH=setInterval(()=>{L.elapsed=Math.floor((Date.now()-L.startedAt)/1000);if(L.target&&L.elapsed>=L.target){endSession(true);return}renderLive()},500);addInf('Session started')}renderLive();save()}
-function endSession(auto){const L=state.live;if(!L.elapsed)return;disarm();L.running=false;clearInterval(tH);if(L.elapsed<5){resetLive();renderLive();save();toast('Too short to save. Speak for at least 5 seconds.');return}const fpm=L.total/(L.elapsed/60);state.sessions++;
+await sessionRequest('start');L.running=true;L.startedAt=Date.now()-L.elapsed*1000;clearInterval(tH);tH=setInterval(()=>{L.elapsed=Math.floor((Date.now()-L.startedAt)/1000);if(L.target&&L.elapsed>=L.target){endSession(true);return}renderLive()},500);addInf('Session started')}renderLive();renderFusion();save()}catch(e){toast(e.message)}finally{sessionBusy=false}}
+async function endSession(auto){if(sessionBusy)return;sessionBusy=true;const L=state.live;disarm();L.running=false;clearInterval(tH);renderLive();renderFusion();try{await sessionRequest('end')}catch(e){toast('Connection lost; coaching will mute when its lease expires.')}finally{sessionBusy=false}if(L.elapsed<5){resetLive();renderLive();save();toast('Too short to save. Speak for at least 5 seconds.');return}const fpm=L.total/(L.elapsed/60);state.sessions++;
 resetLive();renderLive();save();toast(`${auto?'Time is up. ':''}Session saved in this browser · ${fpm.toFixed(1)} fillers / min`)}
 function resetLive(p=DP,t=0){clearInterval(tH);state.live={...structuredClone(DEF.live),prompt:p,target:t};inf=[]}
 function disarm(){clearTimeout(endArm);endArm=null;const b=$('#end');b.textContent='End session';b.classList.remove('arm')}

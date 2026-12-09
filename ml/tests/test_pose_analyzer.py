@@ -34,8 +34,9 @@ def _base_kps(**overrides):
 def test_upright_active_gestures_scores_high():
     res = evaluate_pose_geometry(_base_kps(), hand_motion=0.45, speaking_duration_s=5.0, is_speaking=True)
     assert res["person_present"]
-    assert res["posture_score"] == 100
-    assert res["gesture_score"] >= 80
+    assert res["geometry_ready"]
+    assert res["posture_score"] is None
+    assert res["gesture_score"] is None
     assert not res["slouching"]
     assert not res["arms_crossed"]
     assert not res["hands_static"]
@@ -46,11 +47,11 @@ def test_upright_active_gestures_scores_high():
 def test_slouching_and_uneven_shoulders_flagged_with_callouts():
     # Head drops close to shoulders (neck_ratio = (0.48 - 0.39) / 0.30 = 0.30 < 0.42)
     slouched = _base_kps(**{"0": (0.50, 0.39, 0.90), "5": (0.65, 0.50, 0.95), "6": (0.35, 0.44, 0.95)})
-    res = evaluate_pose_geometry(slouched)
+    res = evaluate_pose_geometry(slouched, baseline_neck_ratio=0.6)
     assert res["slouching"]
     assert res["uneven_shoulders"]
-    assert res["posture_score"] <= 60
-    assert any(c["text"] == "Lift shoulders" for c in res["callouts"])
+    assert res["posture_score"] is None
+    assert res["callouts"] == []
 
 
 def test_arms_crossed_detected_from_wrist_crossing():
@@ -58,14 +59,14 @@ def test_arms_crossed_detected_from_wrist_crossing():
     res = evaluate_pose_geometry(crossed, is_speaking=True, speaking_duration_s=4.0)
     assert res["arms_crossed"]
     assert res["gesture_label"] == "Arms crossed"
-    assert any(c["text"] == "Uncross arms" for c in res["callouts"])
+    assert res["callouts"] == []
 
 
 def test_static_hands_while_speaking_triggers_gesture_callout():
     res = evaluate_pose_geometry(_base_kps(), hand_motion=0.04, speaking_duration_s=4.5, is_speaking=True)
     assert res["hands_static"]
     assert res["gesture_label"] == "Hands static"
-    assert any("Move hands" in c["text"] for c in res["callouts"])
+    assert res["callouts"] == []
 
 
 def test_hands_out_of_frame_while_speaking_flagged():
@@ -73,7 +74,7 @@ def test_hands_out_of_frame_while_speaking_flagged():
     res = evaluate_pose_geometry(hidden, is_speaking=True, speaking_duration_s=4.0)
     assert not res["hands_visible"]
     assert res["gesture_label"] == "Hands out of frame"
-    assert any("Raise hands" in c["text"] for c in res["callouts"])
+    assert res["callouts"] == []
 
 
 def test_empty_frame_reports_no_speaker():
@@ -95,3 +96,49 @@ def test_clear_live_drops_stale_pose_but_keeps_calibration():
     snap = analyzer.snapshot()
     assert snap["person_present"] is False
     assert snap["calibrated"] is True
+
+
+def test_unreliable_shoulder_does_not_create_posture_judgments():
+    res = evaluate_pose_geometry(_base_kps(**{"5": (0.05, 0.95, 0.05)}))
+    assert res["person_present"]
+    assert not res["geometry_ready"]
+    assert not res["uneven_shoulders"] and not res["slouching"]
+    assert res["posture_score"] is None
+
+
+def test_single_cross_body_hand_and_clasped_hands_are_not_crossed_arms():
+    for points in (_base_kps(**{"10": (0.52, 0.62, 0.9), "9": (0.8, 0.72, 0.9)}),
+                   _base_kps(**{"10": (0.49, 0.62, 0.9), "9": (0.51, 0.62, 0.9)})):
+        assert not evaluate_pose_geometry(points)["arms_crossed"]
+
+
+def test_calibration_needs_fresh_stable_landmarks():
+    analyzer = PoseAnalyzer(model_path="/nonexistent/model.tflite", clock=lambda: 100.0)
+    analyzer._last_result = {"person_present": True, "geometry_ready": True}
+    analyzer._smoothed = _base_kps()
+    analyzer._last_at = 80
+    assert not analyzer.calibrate_upright()[0]
+    analyzer._last_at = 99.8
+    assert not analyzer.calibrate_upright()[0]
+    for at in (99, 99.2, 99.4, 99.6, 99.8):
+        analyzer._calibration_frames.append((at, _base_kps()))
+    assert analyzer.calibrate_upright()[0]
+    assert abs(analyzer._baseline_neck_ratio - 0.6) < 1e-6
+
+
+def test_uncalibrated_head_ratio_is_not_called_slouching():
+    assert not evaluate_pose_geometry(_base_kps(**{"0": (0.5, 0.43, 0.9)}))["slouching"]
+
+
+def test_passive_pose_banner_text_is_descriptive_only():
+    crossed = _base_kps(**{"9": (0.43, 0.64, 0.80), "10": (0.58, 0.64, 0.80)})
+    slouched = _base_kps(**{"0": (0.50, 0.39, 0.90), "5": (0.65, 0.50, 0.95), "6": (0.35, 0.44, 0.95)})
+    for res in (
+        evaluate_pose_geometry(crossed, is_speaking=True, speaking_duration_s=4.0),
+        evaluate_pose_geometry(slouched, baseline_neck_ratio=0.6),
+        evaluate_pose_geometry(_base_kps(), hand_motion=0.04, speaking_duration_s=4.5, is_speaking=True),
+    ):
+        tip = res["top_tip"].lower()
+        for imperative in ("uncross", "lift", "turn ", "move ", "raise ", "speak "):
+            assert imperative not in tip
+        assert tip.startswith("observed:")

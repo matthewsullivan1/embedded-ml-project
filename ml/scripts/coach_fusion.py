@@ -58,6 +58,28 @@ class CoachFusion:
         self.cue_until = 0.0
         self.last_cue = float("-inf")
         self.events = deque(maxlen=20)
+        self.session_active = False
+        self.pose = None
+        self.pose_at = float("-inf")
+        self.pose_seq = -1
+
+    def set_session(self, active):
+        if self.session_active != active:
+            self._clear_cue()
+        self.session_active = active
+
+    def ingest_pose(self, packet, captured_at, seq):
+        if seq <= self.pose_seq:
+            return
+        if captured_at - self.pose_at > self.STALE_S:
+            self._clear_cue()
+        self.pose_seq = seq
+        self.pose, self.pose_at = dict(packet), captured_at
+        self._observe_candidate(self.clock())
+
+    def clear_pose(self):
+        self.pose = None
+        self._clear_cue()
 
     def _clear_cue(self):
         self.candidate = self.active_cue = None
@@ -68,6 +90,7 @@ class CoachFusion:
             self.audio = None
         else:
             self.vision = None
+            self.pose = None
         self._clear_cue()
 
     def ingest_audio(self, packet):
@@ -84,6 +107,7 @@ class CoachFusion:
                 or not all(finite_number(p) and 0 <= p <= 1 for p in probs)):
             return
         if self.audio and self.audio.get("profile") != packet.get("profile"):
+            self.pose = None
             self._clear_cue()
             self.last_cue = float("-inf")
         self.audio = dict(packet)
@@ -105,6 +129,10 @@ class CoachFusion:
         self.vision = dict(packet)
         self.vision_received = now
         self.vision_at = now - packet["capture_age_ms"] / 1000.0
+        self._observe_candidate(now)
+        return True
+
+    def _observe_candidate(self, now):
         candidate = self._candidate(now)
         if candidate != self.candidate:
             self.active_cue = None
@@ -113,22 +141,35 @@ class CoachFusion:
             self.samples = 1 if candidate else 0
         elif candidate:
             self.samples += 1
-        return True
+
+    def vision_compatible(self):
+        return bool(self.vision and self.vision.get("preprocessing")
+                    and self.vision.get("preprocessing") == self.vision.get("model_preprocessing"))
 
     def _candidate(self, now):
-        if (not self.audio or not self.vision
+        if (not self.session_active or not self.audio
                 or now - self.audio_at > self.STALE_S
-                or now - self.vision_at > self.STALE_S
-                or abs(self.audio_at - self.vision_at) > self.ALIGN_S
                 or self.audio.get("obs", True)
-                or self.audio["label"] == "silence"
-                or self.vision["status"] != "ready"
-                or self.vision["confidence"] < self.MIN_CONFIDENCE):
+                or self.audio["label"] == "silence"):
             return None
-        if self.vision["state"] == "turned_away":
+        cnn = (self.vision and now - self.vision_at <= self.STALE_S
+               and abs(self.audio_at - self.vision_at) <= self.ALIGN_S
+               and self.vision["status"] == "ready"
+               and self.vision["confidence"] >= self.MIN_CONFIDENCE
+               and self.vision_compatible())
+        pose = (self.pose if self.pose and now - self.pose_at <= self.STALE_S
+                and abs(self.audio_at - self.pose_at) <= self.ALIGN_S
+                and self.pose.get("status") == "ready" and self.pose.get("person_present") else {})
+        if (cnn and self.vision["state"] == "turned_away") or pose.get("turned_away"):
             return "face_audience"
-        if self.posture_cues and self.vision["state"] == "arms_crossed":
+        if self.posture_cues and ((cnn and self.vision["state"] == "arms_crossed") or pose.get("arms_crossed")):
             return "open_posture"
+        if pose.get("calibrated") and pose.get("slouching"):
+            return "lift_posture"
+        if pose.get("uneven_shoulders"):
+            return "level_shoulders"
+        if pose.get("hands_static"):
+            return "natural_gesture"
         return None
 
     def snapshot(self):
@@ -151,14 +192,20 @@ class CoachFusion:
             self.active_cue = candidate
             self.cue_until = now + self.CUE_S
             self.last_cue = now
-            self.events.append({"at": round(now, 3), "cue": candidate, "state": state})
+            self.events.append({"at": round(now, 3), "cue": candidate, "state": state,
+                                "source": "camera+pose" if self.vision_compatible() else "companion_pose"})
         messages = {
             "face_audience": "Try delivering your next sentence toward the audience.",
             "open_posture": "For this exercise, try relaxing your arms for the next sentence.",
+            "lift_posture": "Try returning to your calibrated upright position.",
+            "level_shoulders": "Try leveling your shoulders for the next sentence.",
+            "natural_gesture": "Try a natural hand gesture to emphasize your next point.",
         }
         return {
             "type": "fusion", "schema": 1,
             "audio_ready": audio_ready,
+            "session_active": self.session_active,
+            "vision_compatible": self.vision_compatible(),
             "vision_status": status, "vision_state": state,
             "vision_confidence": confidence,
             "vision_age_ms": round((now - self.vision_at) * 1000) if self.vision else None,

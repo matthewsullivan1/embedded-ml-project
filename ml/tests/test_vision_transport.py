@@ -36,7 +36,8 @@ def test_commands_always_target_audio():
             hub.send_command("j")
             hub.send_correction(5, 1)
             hub.send_custom_word({"cw_action": "list"})
-            assert hub.audio.commands == ["r", "h", "j", (5, 1), {"cw_action": "list"}]
+            # Manual haptics are also muted without an active coaching session.
+            assert hub.audio.commands == ["r", (5, 1), {"cw_action": "list"}]
             assert hub.vision.commands == []
             hub._vision_packet({"type": "vision"})
             assert not hub.engine.snapshot()["audio_ready"]
@@ -50,22 +51,34 @@ def test_combined_cue_sends_double_pulse_only_to_audio_board():
     with patch("live_dashboard.SerialHub", FakeReader):
         clock_val = [0.0]
         hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
         hub.engine.clock = lambda: clock_val[0]
         try:
+            hub._audio_packet(dict(type="step", label="speech", probs=[0, 1, 0, 0],
+                                   profile="user1", obs=False, session_control=1))
+            assert hub.session_action("start", "test-client")[0]
             for at in (0.0, 1.0, 2.0, 3.5):
                 clock_val[0] = at
                 hub._audio_packet(dict(
                     type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
-                    profile="user1", obs=False,
+                    profile="user1", obs=False, session_control=1,
                 ))
                 hub._vision_packet(dict(
                     type="vision", schema=1, boot_id="b1", seq=int(at * 10),
                     capture_ms=int(at * 1000), capture_age_ms=10, inference_ms=32,
                     status="ready", state="turned_away", confidence=0.95,
+                    preprocessing="rgb565240-gray96-v1", model_preprocessing="rgb565240-gray96-v1",
                 ))
-            time.sleep(0.30)
+            hub.tick_once()
             assert hub.audio.commands.count("j") == 1
             assert hub.vision.commands == []
+            assert hub.session_action("pause", "test-client")[0]
+            hub.send_command("j")
+            hub.tick_once()
+            assert hub.audio.commands.count("j") == 1
+            assert not hub.engine.session_active
+            assert {"coach_session": 0} in hub.audio.commands
         finally:
             hub.close()
 
@@ -102,3 +115,24 @@ def test_jpg64_parser_accepts_valid_jpeg_and_rejects_garbage():
     assert parse_jpg64_line("@JPG64 not-base64!!!\n") is None
     assert parse_jpg64_line("@JPG64 " + base64.b64encode(b"not-a-jpeg-header-01234567").decode("ascii")) is None
     assert parse_jpg64_line('@JSON {"type":"vision"}\n') is None
+
+
+def test_expired_browser_heartbeat_mutes_and_profile_change_resets_pose():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        try:
+            packet = dict(type="step", label="speech", probs=[0,1,0,0], profile="one", obs=False, session_control=1)
+            hub._audio_packet(packet)
+            assert hub.session_action("start", "one-tab")[0]
+            assert not hub.session_action("start", "other-tab")[0]
+            hub.session_heartbeat -= 6
+            hub.tick_once()
+            assert not hub.engine.session_active
+            assert not hub.session_action("heartbeat", "one-tab")[0]
+            hub.pose._baseline_neck_ratio = .6
+            hub._audio_packet({**packet, "profile": "two"})
+            assert not hub.pose.snapshot()["calibrated"]
+        finally:
+            hub.close()

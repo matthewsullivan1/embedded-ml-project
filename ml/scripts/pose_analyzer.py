@@ -50,6 +50,9 @@ def evaluate_pose_geometry(
     esp_confidence=0.0,
 ):
     """Pure geometry evaluator for 17 MoveNet keypoints [(x, y, score), ...]."""
+    if (len(keypoints) != 17 or any(len(p) != 3 or not all(math.isfinite(v) for v in p)
+                                  for p in keypoints)):
+        keypoints = [(0.5, 0.5, 0.0)] * 17
     nose = keypoints[0]
     l_sh, r_sh = keypoints[5], keypoints[6]
     l_elb, r_elb = keypoints[7], keypoints[8]
@@ -58,13 +61,15 @@ def evaluate_pose_geometry(
     person_present = (l_sh[2] >= 0.30 and r_sh[2] >= 0.30) or (
         nose[2] >= 0.35 and max(l_sh[2], r_sh[2]) >= 0.30
     )
-    if not person_present:
+    geometry_ready = l_sh[2] >= 0.45 and r_sh[2] >= 0.45 and _dist(l_sh, r_sh) >= 0.08
+    if not person_present or not geometry_ready:
         return {
-            "person_present": False,
+            "person_present": person_present,
+            "geometry_ready": False,
             "posture_score": None,
             "gesture_score": None,
-            "posture_label": "No speaker in view",
-            "gesture_label": "Waiting for speaker",
+            "posture_label": "Shoulders unclear" if person_present else "No speaker in view",
+            "gesture_label": "Landmarks uncertain" if person_present else "Waiting for speaker",
             "orientation_label": "Unavailable",
             "slouching": False,
             "uneven_shoulders": False,
@@ -76,11 +81,12 @@ def evaluate_pose_geometry(
             "shoulder_tilt_deg": None,
             "neck_ratio": None,
             "hand_energy": 0,
+            "hand_speed": None,
             "issues": [],
             "callouts": [],
             "bones": [],
             "guides": None,
-            "top_tip": "Step into frame so your head, shoulders, and hands are visible.",
+            "top_tip": "Waiting for clear head and shoulder observations.",
         }
 
     sw = max(_dist(l_sh, r_sh), 0.08)
@@ -91,7 +97,7 @@ def evaluate_pose_geometry(
     shoulder_tilt_deg = abs(math.degrees(math.atan2(dy_sh, max(dx_sh, 1e-4))))
     uneven_shoulders = shoulder_tilt_deg >= 9.0
 
-    neck_ratio = (sh_mid_y - nose[1]) / sw if nose[2] >= 0.25 else None
+    neck_ratio = (sh_mid_y - nose[1]) / sw if nose[2] >= 0.45 else None
     slouching = False
     if neck_ratio is not None:
         if baseline_neck_ratio is not None:
@@ -100,16 +106,14 @@ def evaluate_pose_geometry(
                 baseline_shoulder_y is not None and (sh_mid_y - baseline_shoulder_y) > 0.065
             )
             slouching = slouch_by_neck or slouch_by_drop
-        else:
-            slouching = neck_ratio < 0.42
 
-    head_offset = abs(nose[0] - sh_mid_x) / sw if nose[2] >= 0.25 else 0.0
+    head_offset = abs(nose[0] - sh_mid_x) / sw if nose[2] >= 0.45 else 0.0
     turned_by_pose = head_offset >= 0.36
     turned_by_esp = esp_state == "turned_away" and esp_confidence >= 0.80
     turned_away = turned_by_pose or turned_by_esp
 
-    lw_ok = l_wri[2] >= 0.25
-    rw_ok = r_wri[2] >= 0.25
+    lw_ok = l_wri[2] >= 0.45
+    rw_ok = r_wri[2] >= 0.45
     hands_visible = lw_ok or rw_ok
 
     zone_x1 = max(0.04, sh_mid_x - 1.35 * sw)
@@ -128,18 +132,11 @@ def evaluate_pose_geometry(
     crossed_pose = False
     chest_lo = sh_mid_y - 0.05 * sw
     chest_hi = sh_mid_y + 1.25 * sw
-    if rw_ok and chest_lo <= r_wri[1] <= chest_hi:
-        if (left_is_right_side and r_wri[0] > sh_mid_x - 0.04 * sw) or (
-            not left_is_right_side and r_wri[0] < sh_mid_x + 0.04 * sw
-        ):
-            crossed_pose = True
-    if lw_ok and chest_lo <= l_wri[1] <= chest_hi:
-        if (left_is_right_side and l_wri[0] < sh_mid_x + 0.04 * sw) or (
-            not left_is_right_side and l_wri[0] > sh_mid_x - 0.04 * sw
-        ):
-            crossed_pose = True
-    if lw_ok and rw_ok and _dist(l_wri, r_wri) < 0.38 * sw and chest_lo <= (l_wri[1] + r_wri[1]) * 0.5 <= chest_hi:
-        crossed_pose = True
+    if (lw_ok and rw_ok and l_elb[2] >= 0.35 and r_elb[2] >= 0.35
+            and chest_lo <= l_wri[1] <= chest_hi and chest_lo <= r_wri[1] <= chest_hi):
+        direction = 1 if left_is_right_side else -1
+        crossed_pose = ((l_wri[0] - sh_mid_x) * direction < -0.04 * sw
+                        and (r_wri[0] - sh_mid_x) * direction > 0.04 * sw)
 
     arms_crossed = crossed_pose or (esp_state == "arms_crossed" and esp_confidence >= 0.80)
 
@@ -155,37 +152,19 @@ def evaluate_pose_geometry(
     hands_too_fast = is_speaking and hands_visible and hand_energy > 88
     hands_hidden_speaking = is_speaking and speaking_duration_s >= 2.5 and not hands_visible
 
-    posture_score = 100
-    if slouching:
-        posture_score -= 32
-    if uneven_shoulders:
-        posture_score -= 18
-    if turned_away:
-        posture_score -= 24
     if arms_crossed:
-        posture_score -= 18
-    posture_score = max(0, min(100, posture_score))
-
-    if arms_crossed:
-        gesture_score = 22
         gesture_label = "Arms crossed"
     elif not hands_visible:
-        gesture_score = 28 if is_speaking else 45
         gesture_label = "Hands out of frame"
     elif hands_static:
-        gesture_score = 38
         gesture_label = "Hands static"
     elif hands_too_fast:
-        gesture_score = 62
         gesture_label = "Very fast gestures"
     elif hands_in_zone and hand_energy >= 14:
-        gesture_score = min(100, 68 + int(min(hand_energy, 65) * 0.5))
         gesture_label = "Active open gestures"
     elif hands_in_zone:
-        gesture_score = 64
         gesture_label = "Open resting hands"
     else:
-        gesture_score = 48
         gesture_label = "Hands low"
 
     if slouching:
@@ -193,38 +172,40 @@ def evaluate_pose_geometry(
     elif uneven_shoulders:
         posture_label = f"Shoulders tilted ({shoulder_tilt_deg:.0f} deg)"
     elif arms_crossed:
-        posture_label = "Closed posture"
+        posture_label = "Arms crossed"
+    elif baseline_neck_ratio is None:
+        posture_label = "Upright reference not set"
     else:
         posture_label = "Upright & open"
 
-    orientation_label = "Turned away" if turned_away else "Facing audience"
+    orientation_label = "Turned away" if turned_away else "Head centered" if nose[2] >= 0.45 else "Head unclear"
 
     issues = []
     callouts = []
     if turned_away:
-        issues.append({"code": "turned_away", "severity": "issue", "text": "Turn head and shoulders toward your audience."})
-        callouts.append({"x": round(nose[0], 3), "y": round(max(0.08, nose[1] - 0.08), 3), "text": "Face audience", "severity": "issue"})
+        issues.append({"code": "turned_away", "severity": "issue", "text": "Head oriented away from camera."})
+        callouts.append({"x": round(nose[0], 3), "y": round(max(0.08, nose[1] - 0.08), 3), "text": "Turned away", "severity": "issue"})
     if slouching:
-        issues.append({"code": "slouching", "severity": "issue", "text": "Slouching detected: lift your chest and lengthen your neck."})
-        callouts.append({"x": round(sh_mid_x, 3), "y": round(max(0.10, sh_mid_y - 0.06), 3), "text": "Lift shoulders", "severity": "issue"})
+        issues.append({"code": "slouching", "severity": "issue", "text": "Below calibrated upright reference."})
+        callouts.append({"x": round(sh_mid_x, 3), "y": round(max(0.10, sh_mid_y - 0.06), 3), "text": "Below reference", "severity": "issue"})
     elif uneven_shoulders:
-        issues.append({"code": "uneven_shoulders", "severity": "warn", "text": f"Shoulders tilted {shoulder_tilt_deg:.0f} deg: level both shoulders."})
-        callouts.append({"x": round(sh_mid_x, 3), "y": round(max(0.10, sh_mid_y - 0.06), 3), "text": "Level shoulders", "severity": "warn"})
+        issues.append({"code": "uneven_shoulders", "severity": "warn", "text": f"Shoulders tilted {shoulder_tilt_deg:.0f} deg."})
+        callouts.append({"x": round(sh_mid_x, 3), "y": round(max(0.10, sh_mid_y - 0.06), 3), "text": "Shoulders tilted", "severity": "warn"})
     if arms_crossed:
         anchor_x = (l_wri[0] + r_wri[0]) * 0.5 if (lw_ok and rw_ok) else sh_mid_x
         anchor_y = (l_wri[1] + r_wri[1]) * 0.5 if (lw_ok and rw_ok) else min(0.85, sh_mid_y + 0.55 * sw)
-        issues.append({"code": "arms_crossed", "severity": "issue", "text": "Arms crossed: uncross your hands for open body language."})
-        callouts.append({"x": round(anchor_x, 3), "y": round(anchor_y, 3), "text": "Uncross arms", "severity": "issue"})
+        issues.append({"code": "arms_crossed", "severity": "issue", "text": "Arms crossed at chest height."})
+        callouts.append({"x": round(anchor_x, 3), "y": round(anchor_y, 3), "text": "Arms crossed", "severity": "issue"})
     elif hands_hidden_speaking:
-        issues.append({"code": "hands_hidden", "severity": "warn", "text": "Hands out of view while speaking: bring hands up to chest level."})
-        callouts.append({"x": round(sh_mid_x, 3), "y": round(min(0.88, sh_mid_y + 0.65 * sw), 3), "text": "Raise hands to gesture zone", "severity": "warn"})
+        issues.append({"code": "hands_hidden", "severity": "warn", "text": "Wrists not clearly visible while speaking."})
+        callouts.append({"x": round(sh_mid_x, 3), "y": round(min(0.88, sh_mid_y + 0.65 * sw), 3), "text": "Hands out of frame", "severity": "warn"})
     elif hands_static:
         anchor_x = r_wri[0] if rw_ok else l_wri[0]
         anchor_y = r_wri[1] if rw_ok else l_wri[1]
-        issues.append({"code": "hands_static", "severity": "warn", "text": "Hands are static while speaking: use natural open gestures to emphasize key points."})
-        callouts.append({"x": round(anchor_x, 3), "y": round(max(0.12, anchor_y - 0.05), 3), "text": "Move hands while speaking", "severity": "warn"})
+        issues.append({"code": "hands_static", "severity": "warn", "text": "Low hand movement observed while speaking."})
+        callouts.append({"x": round(anchor_x, 3), "y": round(max(0.12, anchor_y - 0.05), 3), "text": "Low hand motion", "severity": "warn"})
     elif hands_too_fast:
-        issues.append({"code": "hands_fast", "severity": "warn", "text": "Hand motion is very rapid: slow gestures slightly for clearer emphasis."})
+        issues.append({"code": "hands_fast", "severity": "warn", "text": "High hand movement speed observed."})
 
     # Per-bone color status for live skeleton rendering.
     head_status = "issue" if turned_away else ("warn" if slouching else "good")
@@ -266,17 +247,15 @@ def evaluate_pose_geometry(
         },
     }
 
-    if issues:
-        top_tip = issues[0]["text"]
-    elif is_speaking and hands_in_zone and hand_energy >= 14:
-        top_tip = "Strong open posture and natural hand gestures."
-    else:
-        top_tip = "Posture looks upright and open. Speak naturally and use chest-level hand gestures."
+    # Keep passive pose text strictly descriptive; CoachFusion owns all instructions.
+    top_tip = f"Observed: {posture_label} · {gesture_label} · {orientation_label}"
 
     return {
         "person_present": True,
-        "posture_score": posture_score,
-        "gesture_score": gesture_score,
+        "geometry_ready": True,
+        # No validated scoring rubric exists; expose measurements, not grades.
+        "posture_score": None,
+        "gesture_score": None,
         "posture_label": posture_label,
         "gesture_label": gesture_label,
         "orientation_label": orientation_label,
@@ -290,8 +269,9 @@ def evaluate_pose_geometry(
         "shoulder_tilt_deg": round(shoulder_tilt_deg, 1),
         "neck_ratio": round(neck_ratio, 3) if neck_ratio is not None else None,
         "hand_energy": hand_energy,
+        "hand_speed": round(hand_motion, 2),
         "issues": issues,
-        "callouts": callouts[:2],
+        "callouts": [],
         "bones": bones,
         "guides": guides,
         "top_tip": top_tip,
@@ -317,6 +297,8 @@ class PoseAnalyzer:
         self._last_result = None
         self._last_at = float("-inf")
         self._inference_ms = None
+        self._calibration_frames = deque(maxlen=15)
+        self._generation = 0
 
     def _ensure_loaded(self):
         if self._interpreter is not None or self._load_error is not None:
@@ -338,8 +320,17 @@ class PoseAnalyzer:
 
     def calibrate_upright(self):
         with self._lock:
-            if not self._last_result or not self._last_result.get("person_present"):
+            if self.clock() - self._last_at > 1.0 or not self._last_result or not self._last_result.get("geometry_ready"):
                 return False, "Step into frame facing the camera first."
+            recent = [p for at, p in self._calibration_frames if self.clock() - at <= 2.0]
+            if len(recent) < 5:
+                return False, "Hold an upright, front-facing position for two seconds."
+            ratios = [(p[5][1] + p[6][1]) / 2 - p[0][1] for p in recent]
+            widths = [_dist(p[5], p[6]) for p in recent]
+            ratios = [r / w for r, w in zip(ratios, widths)]
+            ys = [(p[5][1] + p[6][1]) / 2 for p in recent]
+            if max(ratios) - min(ratios) > 0.10 or max(ys) - min(ys) > 0.03:
+                return False, "Keep your head and shoulders still while calibrating."
             kps = self._smoothed
             if kps is None:
                 return False, "No pose landmarks yet."
@@ -347,14 +338,15 @@ class PoseAnalyzer:
             sh_mid_y = (kps[5][1] + kps[6][1]) * 0.5
             if kps[0][2] < 0.25 or kps[5][2] < 0.30 or kps[6][2] < 0.30:
                 return False, "Make sure your head and both shoulders are clearly visible."
-            self._baseline_neck_ratio = (sh_mid_y - kps[0][1]) / sw
-            self._baseline_shoulder_y = sh_mid_y
+            self._baseline_neck_ratio = float(np.median(ratios))
+            self._baseline_shoulder_y = float(np.median(ys))
             return True, "Upright posture baseline locked."
 
     def reset_calibration(self):
         with self._lock:
             self._baseline_neck_ratio = None
             self._baseline_shoulder_y = None
+            self._calibration_frames.clear()
 
     def clear_live(self):
         with self._lock:
@@ -363,8 +355,12 @@ class PoseAnalyzer:
             self._speaking_since = None
             self._last_result = None
             self._last_at = float("-inf")
+            self._calibration_frames.clear()
+            self._generation += 1
 
-    def analyze_jpeg(self, jpeg_bytes, *, is_speaking=False, esp_state="unknown", esp_confidence=0.0):
+    def analyze_jpeg(self, jpeg_bytes, *, is_speaking=False, esp_state="unknown", esp_confidence=0.0, captured_at=None):
+        with self._lock:
+            generation = self._generation
         if not self._ensure_loaded():
             return self.snapshot()
         try:
@@ -381,10 +377,12 @@ class PoseAnalyzer:
         raw = self._interpreter.get_tensor(self._out["index"])[0, 0]  # (17, 3) y, x, score
         dt_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
-        now = self.clock()
+        now = self.clock() if captured_at is None else captured_at
         pts = [(float(raw[i, 1]), float(raw[i, 0]), float(raw[i, 2])) for i in range(17)]
 
         with self._lock:
+            if generation != self._generation or self.clock() - now > 2.5:
+                return {"status": "waiting", "person_present": False}
             alpha = 0.58
             if self._smoothed is None:
                 self._smoothed = pts
@@ -427,6 +425,11 @@ class PoseAnalyzer:
                 esp_confidence=esp_confidence,
             )
             result["status"] = "ready"
+            if (result.get("geometry_ready") and kps[0][2] >= 0.45
+                    and not result["turned_away"] and not result["uneven_shoulders"]):
+                self._calibration_frames.append((now, kps))
+            else:
+                self._calibration_frames.clear()
             result["model"] = "MoveNet Thunder (companion)"
             result["pose_ms"] = dt_ms
             result["calibrated"] = self._baseline_neck_ratio is not None
@@ -473,6 +476,7 @@ class PoseAnalyzer:
                 "pose_ms": self._inference_ms,
                 "calibrated": self._baseline_neck_ratio is not None,
                 "person_present": False,
+                "geometry_ready": False,
                 "posture_score": None,
                 "gesture_score": None,
                 "posture_label": "Waiting for video",
@@ -488,6 +492,7 @@ class PoseAnalyzer:
                 "shoulder_tilt_deg": None,
                 "neck_ratio": None,
                 "hand_energy": 0,
+                "hand_speed": None,
                 "issues": [],
                 "callouts": [],
                 "bones": [],

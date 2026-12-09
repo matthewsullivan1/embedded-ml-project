@@ -28,21 +28,42 @@ pytest test script for feature extraction & preprocessing. Tests functions defin
 
 ## USB Live Studio dashboard
 
-Connect an ESP32-S3 running the firmware in this repository to your computer with a data-capable USB cable. The firmware must emit `@JSON` telemetry over serial. Close PlatformIO / VS Code Serial Monitor first: only one program can use the USB serial port at a time.
+Connect the speech ESP32-S3 (and optionally the vision ESP32-S3 Sense camera board) over data-capable USB cables. Close PlatformIO and any serial monitor first so only Live Studio holds the serial ports.
 
-The dashboard needs Python 3 and `pyserial` (the full ML training dependencies are not needed):
+Install the dashboard dependencies:
 
 ```sh
-python3 -m pip install pyserial==3.5
-python3 ml/scripts/live_dashboard.py
+python3 -m pip install -r ml/requirements-dashboard.txt
+# Optional companion 17-point skeleton overlay (omit if running with --no-pose):
+python3 -m pip install tensorflow==2.22.0
 ```
 
-From the repository root, open http://127.0.0.1:8899/ in a browser. If automatic serial-port detection does not find your board, pass `--port /dev/cu.usbmodem101` (macOS; use your actual port), `--port /dev/ttyACM0` (Linux), or `--port COM3` (Windows). You can change the local HTTP port with `--http-port 8898`. Restart the Python server after editing `live_dashboard.py`; the separate HTML page is read when each browser page loads.
-
-The Live page shows current ESP32 hesitation risk above the stage. My Voice shows the four adaptation instructions. After choosing Adapt to My Voice, follow the live step and captured-sample count reported by the firmware. Risk is hidden during adaptation because regular inference telemetry pauses; it resumes afterward. These scores are current device readings, not a validated prediction of future fillers. Visual filler bubbles use the firmware's `filler_event` signal; a browser microphone is not used to detect fillers.
-
-For dashboard checks (Node.js is used only to syntax-check its inline JavaScript):
+Verify or install the pinned offline model bundle (`ml/model_manifest.json`):
 
 ```sh
-python3 ml/tests/test_live_dashboard.py
+python3 ml/scripts/model_bundle.py --check
+# To export a bundle on a configured machine:
+python3 ml/scripts/model_bundle.py --build dist/coach-models.zip
+# To install that bundle on a fresh clone:
+python3 ml/scripts/model_bundle.py --install dist/coach-models.zip
+```
+
+Launch with board identification by USB serial number:
+
+```sh
+python3 ml/scripts/launch_coach.py --list-ports
+python3 ml/scripts/launch_coach.py --audio-id 1c:db:d4:74:49:c8 --vision-id e0:72:a1:fb:57:5c
+# Single-board or no-TensorFlow options:
+python3 ml/scripts/launch_coach.py --audio-only
+python3 ml/scripts/launch_coach.py --no-pose
+```
+
+You can also invoke `live_dashboard.py` directly when passing explicit ports (`python3 ml/scripts/live_dashboard.py --port AUDIO_PORT --vision-port VISION_PORT --http-port 8901`). Open http://127.0.0.1:8901/ in a browser. Restart the Python server after editing `live_dashboard.py`; `live_dashboard.html` reloads on browser refresh.
+
+Press Start session in Live Studio to start shared session gating across the browser, server, and speech board (`CoachingGate`). Pausing, ending a session, closing the tab, or enabling Silent observation mutes automatic on-screen and haptic cues everywhere.
+
+Run all Python and C++ firmware host tests from any directory (Node.js is used to syntax-check inline dashboard JavaScript):
+
+```sh
+python3 scripts/check_project.py
 ```

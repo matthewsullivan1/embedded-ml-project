@@ -1,6 +1,7 @@
 """Capture actual 96x96 grayscale camera frames over USB, with session labels."""
 
 import argparse
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -10,6 +11,20 @@ import serial
 from PIL import Image
 
 LABELS = ("front_facing", "arms_crossed", "turned_away", "unknown")
+
+
+def read_preprocessing(port):
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        line = port.readline()
+        if line.startswith(b"@JSON "):
+            try:
+                packet = json.loads(line[6:])
+            except (ValueError, UnicodeError):
+                continue
+            if packet.get("type") == "vision" and packet.get("preprocessing") in {"native-gray96-v1", "rgb565240-gray96-v1"}:
+                return packet["preprocessing"]
+    raise RuntimeError("Camera does not report a preprocessing version. Upload current vision firmware first.")
 
 
 def capture_frame(port):
@@ -57,6 +72,15 @@ def main():
         input("Press Enter when ready. Capture begins after three seconds. ")
     with serial.Serial(args.port, 115200, timeout=3, write_timeout=3, exclusive=True) as port:
         time.sleep(3)
+        version = read_preprocessing(port)
+        metadata = destination.parent / "session.json"
+        if metadata.exists():
+            if json.loads(metadata.read_text()).get("preprocessing") != version:
+                raise RuntimeError("Preprocessing changed; use a new capture session name")
+        elif any(destination.parent.glob("*/*.png")):
+            raise RuntimeError("Existing session has unversioned images; use a new session name")
+        else:
+            metadata.write_text(json.dumps({"preprocessing": version, "created_at": datetime.now(timezone.utc).isoformat()}, indent=2) + "\n")
         for index in range(args.count):
             frame = capture_frame(port)
             name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%f")
