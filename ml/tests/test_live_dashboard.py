@@ -1,5 +1,9 @@
 import ast
 import subprocess
+import sys
+import threading
+import time
+from types import SimpleNamespace
 
 from html.parser import HTMLParser
 from pathlib import Path
@@ -115,10 +119,12 @@ def test_device_readouts_have_full_confidence_and_offline_state():
     patterns = live.split('id="patternsCard"', 1)[1].split('id="stage"', 1)[0]
     assert 'id="trendCard"' in patterns and 'id="trendLabel"' in patterns
     assert 'Per = personal' in patterns
-    assert 'counts:{um:0,uh:0,er:0,like:0,per:0}' in html
+    assert 'counts:{um:0,uh:0,per:0},time:{silence:0,speech:0}' in html
     assert "bucket=Object.hasOwn(L.counts,word)?word:'per'" in html
     assert "d.custom_filler" in html and "d.filler_event && (d.label === 'uh' || d.label === 'um')" in html
     assert "const available=k==='um'||k==='uh'||enrolled||personal||v>0" in html
+    assert "['um','uh','silence','speech','per']" in html, "Silence and Speech replace Er and Like"
+    assert "d.label==='silence'?'silence':'speech'" in html, "Seconds come from the board's own labels"
 
 
 def test_live_controls_and_calibration_feedback_are_present():
@@ -148,3 +154,77 @@ if __name__ == "__main__":
     test_only_firmware_filler_events_create_bubbles()
     test_device_readouts_have_full_confidence_and_offline_state()
     test_live_controls_and_calibration_feedback_are_present()
+
+def test_pace_card_only_shows_board_final_score_after_end():
+    html = HTML.read_text(encoding="utf-8")
+    card = html.split('class="card baseline-card"', 1)[1].split('id="stage"', 1)[0]
+    session = html.split('id="sessionCard"', 1)[1].split('<div class="ctl">', 1)[0]
+    for element in ('id="mS"', 'id="scoreTitle"', 'id="scoreSub"'):
+        assert element in card, "Pace and score sit side by side above the workspace"
+        assert element not in session, "Score no longer duplicates inside Current session"
+    assert 'id="cV"' in card and 'Pace' in card
+    assert 'if(awaitingFinalScore&&f?.score?.final&&lastFusionAt>finalRequestedAt)finalScore=f.score' in html
+    assert "Number.isFinite(sc?.combined)?sc.combined:'—'" in html
+    assert "`Speech ${sc?.speech??'—'} · Body ${sc?.body??'—'}`" in html
+    assert 'awaitingFinalScore=true' in html and 'awaitingFinalScore=false;finalScore=null' in html
+
+
+def test_speech_and_vision_workspaces_match_height_without_redundant_vision_badges():
+    html = HTML.read_text(encoding="utf-8")
+    assert '.live .stage,.live #visionCard{height:450px}' in html
+    assert '.live #visionCard .vision-viewport{flex:1;min-height:0;aspect-ratio:auto}' in html
+    assert 'id="visTxt"' not in html and 'id="visionPill"' not in html
+    assert 'id="visionStatus"' in html and 'id="visionOfflineMask"' in html
+    assert "$('#visTxt')" not in html and "$('#visionPill')" not in html
+
+
+def test_silence_and_speech_time_uses_prior_label_and_resets_on_pause():
+    html = HTML.read_text(encoding="utf-8")
+    assert 'let lastStepAt=0,lastStepLabel=null' in html
+    assert "L.time[lastStepLabel]+=" in html
+    assert "lastStepLabel=d.label==='silence'?'silence':'speech'" in html
+    assert 'lastStepAt=0;lastStepLabel=null' in html
+    assert 'performance.now()' in html
+
+
+def test_skeleton_overlay_tracks_contained_camera_image():
+    html = HTML.read_text(encoding="utf-8")
+    assert "img.naturalWidth" in html and "img.naturalHeight" in html
+    assert "ctx.translate((canvasW-w)/2,(canvasH-h)/2)" in html
+
+def test_skeleton_uses_the_frame_that_was_analyzed():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from live_dashboard import CoachHub
+    hub = CoachHub.__new__(CoachHub)
+    hub.lock = threading.RLock()
+    hub.frame_cond = threading.Condition()
+    hub.latest_jpg = b"newer camera frame"
+    hub.frame_seq = 12
+    hub.frame_at = time.monotonic()
+    hub.pose_jpg = b"analyzed frame"
+    hub.pose_frame_seq = 11
+    hub.pose_frame_at = time.monotonic()
+    hub.pose = SimpleNamespace(snapshot=lambda: {"status": "ready", "person_present": True})
+    hub.engine = SimpleNamespace(snapshot=lambda: {})
+    with hub.lock:
+        snapshot = hub._snapshot_locked()
+    assert snapshot["frame_seq"] == 11
+    assert hub.get_latest_frame(expected_seq=11) == (b"analyzed frame", 11)
+    assert hub.get_latest_frame(expected_seq=12) == (None, 0)
+    html = HTML.read_text(encoding="utf-8")
+    assert "renderedFrameSeq===seq" in html
+
+
+def test_header_greeting_removed_and_prompt_centered_beside_practice():
+    html = HTML.read_text(encoding="utf-8")
+    assert "Find your voice" not in html and 'id="hi"' not in html and "$('#hi')" not in html
+    bar = html.split('<header class="side">', 1)[1].split("</header>", 1)[0]
+    assert 'id="livePromptBar"' in bar and 'id="sessionPrompt"' in bar
+    assert bar.index('data-route="practice"') < bar.index('id="livePromptBar"')
+    assert ".side .live-prompt{justify-self:center" in html
+
+
+def test_patterns_and_score_cards_are_equal_and_compact():
+    html = HTML.read_text(encoding="utf-8")
+    assert 'grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"patterns pace"' in html
+    assert ".live #patternsCard,.live .baseline-card{min-height:0;padding:12px 18px;align-self:stretch}" in html

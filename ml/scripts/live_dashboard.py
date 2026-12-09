@@ -161,6 +161,17 @@ class SerialHub:
                     except (serial.SerialException, OSError):
                         pass
 
+    def send_posture_alert(self, on: bool) -> None:
+        """Camera board LED: 'p' keeps it blinking (1.5 s lease), 'q' stops it."""
+        if self.role != "vision":
+            return
+        with self.lock:
+            if self.ser is not None:
+                try:
+                    self.ser.write(b"p" if on else b"q")
+                except (serial.SerialException, OSError):
+                    pass
+
     def send_correction(self, event_id: int, correct_class: int) -> None:
         if self.role != "audio":
             return
@@ -212,7 +223,14 @@ class CoachHub:
         self.latest_jpg: bytes | None = None
         self.frame_seq = 0
         self.frame_at = float("-inf")
+        self.pose_jpg: bytes | None = None
+        self.pose_frame_seq = 0
+        self.pose_frame_at = float("-inf")
         self._last_haptic_event = None
+        self._last_posture_alert = False
+        self._last_alert_sent = float("-inf")
+        self._last_posture_sent = float("-inf")
+        self._last_posture_state = None
         self.frame_cond = threading.Condition()
         self._pose_event = threading.Event()
         self._pending_jpg: bytes | None = None
@@ -231,7 +249,8 @@ class CoachHub:
         snap = self.engine.snapshot()
         has_video = self.latest_jpg is not None and (time.monotonic() - self.frame_at) <= 3.0
         snap["has_video"] = has_video
-        snap["frame_seq"] = self.frame_seq if has_video else 0
+        snap["frame_seq"] = (self.pose_frame_seq if self.pose_jpg is not None and
+                             time.monotonic() - self.pose_frame_at <= 3.0 else self.frame_seq) if has_video else 0
         snap["pose"] = self.pose.snapshot()
         return snap
 
@@ -270,12 +289,18 @@ class CoachHub:
                                             esp_confidence=esp_conf, captured_at=frame_at)
             with self.lock:
                 self.engine.ingest_pose(result, frame_at, frame_seq)
+                with self.frame_cond:
+                    self.pose_jpg = jpg if result.get("status") == "ready" else None
+                    self.pose_frame_seq = frame_seq if self.pose_jpg is not None else 0
+                    self.pose_frame_at = frame_at
 
-    def get_latest_frame(self):
+    def get_latest_frame(self, expected_seq=None):
         with self.frame_cond:
             if self.latest_jpg is None or (time.monotonic() - self.frame_at) > 5.0:
                 return None, 0
-            return self.latest_jpg, self.frame_seq
+            matched = self.pose_jpg is not None and time.monotonic() - self.pose_frame_at <= 3.0
+            jpg, seq = (self.pose_jpg, self.pose_frame_seq) if matched else (self.latest_jpg, self.frame_seq)
+            return (jpg, seq) if expected_seq is None or expected_seq == seq else (None, 0)
 
     def wait_next_frame(self, last_seq: int, timeout: float = 2.0):
         with self.frame_cond:
@@ -336,6 +361,8 @@ class CoachHub:
             with self.frame_cond:
                 self.latest_jpg = None
                 self._pending_jpg = None
+                self.pose_jpg = None
+                self.pose_frame_seq = 0
                 self.frame_cond.notify_all()
 
     def _tick(self):
@@ -355,10 +382,21 @@ class CoachHub:
                                and snap["session_active"] and snap["cue"] and not snap["observation_mode"])
                 if trigger:
                     self._last_haptic_event = last_ev
+                alert = snap["posture_alert"] = self.engine.posture_alert()
                 self._publish_locked(snap)
             if now - self.last_lease >= 0.8:
                 self.audio.send_custom_word({"coach_session": int(snap["session_active"])})
                 self.last_lease = now
+            posture = self.engine.posture_state()
+            if posture != self._last_posture_state or now - self._last_posture_sent >= 0.5:
+                self.audio.send_custom_word({"posture": posture})
+                self._last_posture_state = posture
+                self._last_posture_sent = now
+            # Camera-board posture light: refresh while on (board lease 1.5 s), one 'q' when fixed.
+            if self.vision and (alert != self._last_posture_alert or (alert and now - self._last_alert_sent >= 0.5)):
+                self.vision.send_posture_alert(alert)
+                self._last_posture_alert = alert
+                self._last_alert_sent = now
             if trigger:
                 self.audio.send_command("j")
 
@@ -381,10 +419,12 @@ class CoachHub:
                     if not self.engine.session_active or self.session_owner != owner:
                         return False, "Session is paused. Press Resume to continue."
                     self.session_heartbeat = time.monotonic()
+                elif action == "end":
+                    self.engine.set_session(False)
                 else:
                     self.engine.set_session(False)
                 active = self.engine.session_active
-            self.audio.send_custom_word({"coach_session": int(active)})
+            self.audio.send_custom_word({"coach_session": int(active), "coach_end": int(action == "end")})
             self.last_lease = time.monotonic()
         return True, "Session running." if active else "Coaching paused."
 
@@ -454,7 +494,8 @@ def make_handler(hub):
                 self.end_headers()
                 self.wfile.write(body)
             elif parsed.path == "/vision/frame.jpg":
-                jpg, _ = hub.get_latest_frame()
+                seq = parse_qs(parsed.query).get("s", [None])[0]
+                jpg, _ = hub.get_latest_frame(expected_seq=int(seq) if seq and seq.isdigit() else None)
                 if not jpg:
                     self.send_response(204)
                     self.end_headers()

@@ -321,10 +321,10 @@ class PoseAnalyzer:
     def calibrate_upright(self):
         with self._lock:
             if self.clock() - self._last_at > 1.0 or not self._last_result or not self._last_result.get("geometry_ready"):
-                return False, "Step into frame facing the camera first."
+                return False, "Step into frame with your head and shoulders visible."
             recent = [p for at, p in self._calibration_frames if self.clock() - at <= 2.0]
             if len(recent) < 5:
-                return False, "Hold an upright, front-facing position for two seconds."
+                return False, "Hold an upright position for two seconds."
             ratios = [(p[5][1] + p[6][1]) / 2 - p[0][1] for p in recent]
             widths = [_dist(p[5], p[6]) for p in recent]
             ratios = [r / w for r, w in zip(ratios, widths)]
@@ -425,8 +425,7 @@ class PoseAnalyzer:
                 esp_confidence=esp_confidence,
             )
             result["status"] = "ready"
-            if (result.get("geometry_ready") and kps[0][2] >= 0.45
-                    and not result["turned_away"] and not result["uneven_shoulders"]):
+            if result.get("geometry_ready") and kps[0][2] >= 0.45:
                 self._calibration_frames.append((now, kps))
             else:
                 self._calibration_frames.clear()

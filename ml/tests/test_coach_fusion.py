@@ -191,3 +191,151 @@ def test_companion_pose_uses_speech_dwell_opt_in_and_observation_gates():
         assert engine.snapshot()["cue"] is None
         engine.ingest_audio({**audio(), "label": "silence"})
         assert engine.snapshot()["cue"] is None
+
+
+def good_pose(**changes):
+    pose = dict(status="ready", person_present=True, geometry_ready=True, calibrated=True,
+                slouching=False, uneven_shoulders=False, turned_away=False)
+    pose.update(changes)
+    return pose
+
+
+def alert_at(engine, clock, at, pose, *, label="speech", obs=False, active=True):
+    engine.set_session(active)
+    clock.value = at
+    packet = audio()
+    packet.update(label=label, obs=obs)
+    engine.ingest_audio(packet)
+    engine.ingest_pose(pose, at, int(at * 10))
+    return engine.posture_alert()
+
+
+@pytest.mark.parametrize("bad", [
+    {"slouching": True}, {"uneven_shoulders": True}, {"turned_away": True},
+    {"person_present": False, "geometry_ready": False},
+])
+def test_posture_alert_blinks_while_bad_and_stops_when_fixed(bad):
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    assert alert_at(engine, clock, 0.0, good_pose(**bad)) is False  # needs ~1 s to filter glitches
+    assert alert_at(engine, clock, 1.0, good_pose(**bad)) is True
+    assert alert_at(engine, clock, 1.2, good_pose()) is False  # fixed: off immediately
+
+
+def test_posture_alert_ignores_uncalibrated_slouch_and_uncertain_landmarks():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    for at in (0.0, 1.0, 2.0):
+        assert alert_at(engine, clock, at, good_pose(slouching=True, calibrated=False)) is False
+        assert alert_at(engine, clock, at, good_pose(geometry_ready=False)) is False
+
+
+@pytest.mark.parametrize("gate", [{"active": False}, {"obs": True}])
+def test_posture_alert_needs_running_coaching_session(gate):
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    for at in (0.0, 1.0, 2.0):
+        assert alert_at(engine, clock, at, good_pose(slouching=True), **gate) is False
+
+
+def test_posture_alert_only_while_speaking_with_short_pause_hold():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    alert_at(engine, clock, 0.0, good_pose(slouching=True))
+    assert alert_at(engine, clock, 1.0, good_pose(slouching=True)) is True
+    assert alert_at(engine, clock, 2.0, good_pose(slouching=True), label="silence") is True  # brief pause
+    assert alert_at(engine, clock, 3.0, good_pose(slouching=True), label="silence") is False
+
+
+def test_posture_alert_off_when_pose_goes_stale():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    alert_at(engine, clock, 0.0, good_pose(slouching=True))
+    assert alert_at(engine, clock, 1.0, good_pose(slouching=True)) is True
+    clock.value = 4.0
+    engine.ingest_audio(audio())
+    assert engine.posture_alert() is False  # camera feed lost: never blink on stale pose
+
+
+def speak(engine, clock, t0, t1, *, pose=None, label="speech", fluency=80.0, obs=False, step=0.25):
+    """Feed audio (+ pose) every `step` seconds from t0 to t1 inclusive; return the last score."""
+    at = t0
+    while at <= t1 + 1e-9:
+        clock.value = at
+        packet = audio()
+        packet.update(label=label, fluency=fluency, obs=obs)
+        engine.ingest_audio(packet)
+        if pose is not None:
+            engine.ingest_pose(pose, at, engine.pose_seq + 1)
+        snap = engine.snapshot()
+        at += step
+    return snap["score"]
+
+
+def test_body_score_is_percent_of_speaking_time_in_good_position():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    engine.set_session(True)
+    speak(engine, clock, 0.0, 4.0, pose=good_pose())
+    score = speak(engine, clock, 4.25, 8.0, pose=good_pose(slouching=True))
+    assert 48 <= score["body"] <= 52  # 4 s good of 8 s speaking
+
+
+@pytest.mark.parametrize("bad", [{"uneven_shoulders": True}, {"turned_away": True},
+                                 {"person_present": False, "geometry_ready": False}])
+def test_body_score_counts_every_position_break(bad):
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    engine.set_session(True)
+    assert speak(engine, clock, 0.0, 6.0, pose=good_pose(**bad))["body"] == 0
+
+
+def test_body_score_ignores_silence_and_uncertain_pose():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    engine.set_session(True)
+    speak(engine, clock, 0.0, 4.0, pose=good_pose())
+    speak(engine, clock, 4.25, 5.5, pose=good_pose(), label="silence")  # short pause still "speaking"
+    speak(engine, clock, 5.75, 15.0, pose=good_pose(slouching=True), label="silence")
+    score = speak(engine, clock, 15.25, 20.0, pose=good_pose(geometry_ready=False, slouching=True))
+    assert score["body"] == 100
+    assert speak(engine, clock, 20.25, 24.0, pose=good_pose(slouching=True, calibrated=False))["body"] == 100
+
+
+def test_speech_score_is_time_weighted_fluency_and_combined_is_half_half():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    engine.set_session(True)
+    speak(engine, clock, 0.0, 4.0, pose=good_pose(), fluency=80.0, obs=True)  # observe mode still scores
+    score = speak(engine, clock, 4.25, 8.0, pose=good_pose(), fluency=60.0)
+    assert 68 <= score["speech"] <= 72
+    assert score["body"] == 100
+    assert 84 <= score["combined"] <= 86
+
+
+def test_scores_need_data_and_a_running_session():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    engine.set_session(True)
+    score = speak(engine, clock, 0.0, 2.0)  # camera off the whole time
+    assert score["speech"] is None and score["body"] is None and score["combined"] is None
+    score = speak(engine, clock, 2.25, 8.0)  # camera off: speech only, no combined
+    assert score["speech"] == 80 and score["body"] is None and score["combined"] is None
+    engine.set_session(False)
+    assert speak(engine, clock, 8.25, 30.0, fluency=0.0)["speech"] == 80  # paused: not counted
+
+
+def test_end_freezes_final_score_and_next_start_resets():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    engine.set_session(True)
+    speak(engine, clock, 0.0, 6.0, pose=good_pose(), fluency=90.0)
+    engine.set_session(False)                     # pause/resume keeps the running score
+    engine.set_session(True)
+    speak(engine, clock, 6.25, 8.0, pose=good_pose(), fluency=90.0)
+    engine.end_session()
+    final = speak(engine, clock, 8.25, 12.0, pose=good_pose(slouching=True), fluency=10.0)
+    assert final == {"speech": 90, "body": 100, "combined": 95, "final": True}
+    engine.set_session(True)
+    assert speak(engine, clock, 12.25, 13.0, pose=good_pose())["speech"] is None
+    assert engine.snapshot()["score"]["final"] is False

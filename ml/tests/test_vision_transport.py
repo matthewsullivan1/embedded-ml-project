@@ -23,6 +23,9 @@ class FakeReader:
     def send_custom_word(self, value):
         self.commands.append(value)
 
+    def send_posture_alert(self, on):
+        self.commands.append(("posture", on))
+
     def close(self):
         pass
 
@@ -134,5 +137,53 @@ def test_expired_browser_heartbeat_mutes_and_profile_change_resets_pose():
             hub.pose._baseline_neck_ratio = .6
             hub._audio_packet({**packet, "profile": "two"})
             assert not hub.pose.snapshot()["calibrated"]
+        finally:
+            hub.close()
+
+
+def test_posture_light_follows_pose_on_camera_board():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        clock_val = [0.0]
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        hub.engine.clock = lambda: clock_val[0]
+        speech = dict(type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
+                      profile="user1", obs=False, session_control=1)
+        pose = dict(status="ready", person_present=True, geometry_ready=True, calibrated=True,
+                    slouching=True, uneven_shoulders=False, turned_away=False)
+        try:
+            hub._audio_packet(speech)
+            assert hub.session_action("start", "test-client")[0]
+            for seq, at in enumerate((0.0, 1.2), start=1):
+                clock_val[0] = at
+                hub._audio_packet(speech)
+                hub.engine.ingest_pose(pose, at, seq)
+                hub.tick_once()
+            assert hub.vision.commands == [("posture", True)]
+            assert not any(isinstance(c, tuple) and c[0] == "posture" for c in hub.audio.commands)
+            hub.engine.ingest_pose({**pose, "slouching": False}, 1.3, 3)
+            hub.tick_once()  # fixed: stop is sent at once
+            assert hub.vision.commands[-1] == ("posture", False)
+            hub.tick_once()
+            assert hub.vision.commands.count(("posture", False)) == 1  # idle: nothing more sent
+        finally:
+            hub.close()
+
+
+def test_end_session_freezes_final_score_but_pause_does_not():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        try:
+            hub._audio_packet(dict(type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
+                                   profile="user1", obs=False, session_control=1, fluency=70.0))
+            assert hub.session_action("start", "test-client")[0]
+            assert hub.session_action("pause", "test-client")[0]
+            assert hub.engine.snapshot()["score"]["final"] is False
+            assert hub.session_action("start", "test-client")[0]
+            assert hub.session_action("end", "test-client")[0]
+            assert hub.engine.snapshot()["score"]["final"] is True
         finally:
             hub.close()

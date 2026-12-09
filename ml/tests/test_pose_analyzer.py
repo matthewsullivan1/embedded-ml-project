@@ -1,5 +1,8 @@
 import sys
+import io
 from pathlib import Path
+import numpy as np
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from pose_analyzer import PoseAnalyzer, evaluate_pose_geometry
@@ -124,6 +127,35 @@ def test_calibration_needs_fresh_stable_landmarks():
         analyzer._calibration_frames.append((at, _base_kps()))
     assert analyzer.calibrate_upright()[0]
     assert abs(analyzer._baseline_neck_ratio - 0.6) < 1e-6
+
+def test_stable_angled_speaker_can_set_reference_and_detect_head_drop():
+    upright = _base_kps(**{"5": (0.65, 0.52, 0.95), "6": (0.35, 0.41, 0.95)})
+    down = _base_kps(**{"0": (0.50, 0.40, 0.90), "5": (0.65, 0.52, 0.95), "6": (0.35, 0.41, 0.95)})
+    class Interpreter:
+        def __init__(self):
+            self.points = upright
+        def set_tensor(self, *_):
+            pass
+        def invoke(self):
+            pass
+        def get_tensor(self, _):
+            return np.array([[[[y, x, score] for x, y, score in self.points]]], dtype=np.float32)
+    analyzer = PoseAnalyzer(model_path="/nonexistent/model.tflite", clock=lambda: 100.0)
+    analyzer._ensure_loaded = lambda: True
+    analyzer._interpreter = Interpreter()
+    analyzer._inp = {"shape": (1, 256, 256, 3), "dtype": np.uint8, "index": 0}
+    analyzer._out = {"index": 0}
+    frame = io.BytesIO()
+    Image.new("RGB", (240, 240)).save(frame, format="JPEG")
+    for at in (99.0, 99.2, 99.4, 99.6, 99.8):
+        pose = analyzer.analyze_jpeg(frame.getvalue(), captured_at=at)
+        assert pose["uneven_shoulders"] and pose["geometry_ready"]
+    assert analyzer.calibrate_upright()[0]
+    analyzer._interpreter.points = down
+    for _ in range(8):
+        pose = analyzer.analyze_jpeg(frame.getvalue(), captured_at=100.0)
+    assert pose["calibrated"] and pose["slouching"]
+    assert pose["guides"]["shoulder_line"]["status"] == "issue"
 
 
 def test_uncalibrated_head_ratio_is_not_called_slouching():
