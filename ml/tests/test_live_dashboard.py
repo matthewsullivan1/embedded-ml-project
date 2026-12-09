@@ -149,11 +149,14 @@ if __name__ == "__main__":
     test_device_readouts_have_full_confidence_and_offline_state()
     test_live_controls_and_calibration_feedback_are_present()
 
-def test_session_card_shows_live_and_final_combined_score():
+def test_pace_card_shows_live_and_final_combined_score():
     html = HTML.read_text(encoding="utf-8")
-    card = html.split('id="sessionCard"', 1)[1].split('<div class="ctl">', 1)[0]
+    card = html.split('class="card baseline-card"', 1)[1].split('id="stage"', 1)[0]
+    session = html.split('id="sessionCard"', 1)[1].split('<div class="ctl">', 1)[0]
     for element in ('id="mS"', 'id="scoreTitle"', 'id="scoreSub"'):
-        assert element in card
+        assert element in card, "Pace and score sit side by side above the workspace"
+        assert element not in session, "Score no longer duplicates inside Current session"
+    assert 'id="cV"' in card and 'Pace' in card
     assert "Number.isFinite(sc?.combined)?sc.combined:'—'" in html
     assert "sc?.final?'Final score':'Score'" in html
     assert "`Speech ${sc?.speech??'—'} · Body ${sc?.body??'—'}`" in html

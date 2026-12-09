@@ -318,6 +318,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .live .baseline-card{grid-area:pace}
 .live .stage{grid-area:audio;min-height:450px;height:450px}
 .live #visionCard{grid-area:video;padding:16px 18px}
+.live #visionCard .vision-viewport{aspect-ratio:3/2}
 .live #sessionCard{grid-area:audio-summary}
 .live #visionSessionCard{grid-area:video-summary}
 .live #sessionCard,.live #visionSessionCard{align-self:stretch}
@@ -330,6 +331,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .live .baseline-card{display:flex;flex-direction:column}
 .live .baseline-card .mg{margin-top:auto;gap:8px}
 .live .baseline-card .big{font-size:27px}
+.live .baseline-card .score-split{font:400 11px/1.3 var(--f);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .live .baseline-card .note{font-size:11px;margin:4px 0 0}
 .live .baseline-card .cmp{height:14px;margin:7px 0 0}
 .live #patternsCard h2,.live .baseline-card h2{font-size:18px;margin-bottom:10px}
@@ -387,7 +389,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 <header class="ph live-ph"><div><span class="hi" id="hi"></span><h1>Find your voice.</h1></div><div class="live-prompt" id="livePromptBar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h4v4c0 3-2 5-4 5M14 7h4v4c0 3-2 5-4 5"/></svg><div><span class="lb">Your prompt <small>· every 30s</small></span><strong id="sessionPrompt">Tell me about something you are looking forward to this week.</strong></div></div></header>
 <div class="live">
 <div class="card" id="patternsCard"><h2>Detected patterns</h2><p class="sub">Per = personal · train Er, Like or Per in My Voice</p><div id="pats" aria-label="Detected filler types"></div><div class="pattern-trend risk-card" id="trendCard" data-tone="unavailable"><span class="lb">Hesitation trend</span><strong id="trendLabel">Unavailable</strong><span class="note">Model risk band, not a diagnosis</span></div></div>
-<div class="card baseline-card"><h2>Speaking pace <span class="mono" id="bV"></span></h2><p class="sub">Syllables per second · measured by ESP32</p><div class="mg"><div><span class="lb">Current</span><span class="big" id="cV">—</span></div><div><span class="lb">Baseline</span><span class="big" id="bV2">—</span></div></div><div class="cmp" hidden><i id="cF"></i><s id="cM"></s></div><p class="note" id="cN">Baseline not in USB telemetry.</p></div>
+<div class="card baseline-card"><h2>Pace &amp; score <span class="mono" id="bV"></span></h2><p class="sub">Syllables per second · baseline <span id="bV2">—</span></p><div class="mg"><div><span class="lb">Pace</span><span class="big" id="cV">—</span></div><div><span class="lb" id="scoreTitle">Score</span><span class="big" id="mS">—</span><small class="score-split" id="scoreSub">Speech — · Body —</small></div></div><div class="cmp" hidden><i id="cF"></i><s id="cM"></s></div><p class="note" id="cN">Baseline not in USB telemetry.</p></div>
 <div class="card stage is-offline" id="stage"><canvas id="cw" aria-hidden="true"></canvas><canvas id="cc" aria-hidden="true"></canvas><div class="bar prog" id="prog" hidden><i></i></div><div class="sr" id="sr" aria-live="polite"></div><span class="tl"><i></i><span id="src">Waiting for ESP32</span></span><span class="tr"><span id="stT">00:00</span><span class="pill" id="modePill"></span></span><div class="hint" id="hint"></div><div class="offline-setup"><strong>Waiting for your device</strong><span>Connect the ESP32 over USB. If it is plugged in, close any serial monitor and restart the dashboard server.</span></div></div>
 <div class="card coach-summary" id="sessionCard"><h2>Current session <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></h2>
 <div class="session-rows">
@@ -395,7 +397,6 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 <div class="session-row"><span class="session-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4"/></svg></span><span class="session-label">Fillers<small>Detected</small></span><strong id="mF">0</strong></div>
 <div class="session-row"><span class="session-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a8 8 0 0 1 16 0M12 17l4-5"/></svg></span><span class="session-label">Rate<small>Fillers per minute</small></span><strong id="mR">0.0</strong></div>
 <div class="session-row"><span class="session-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="6" height="16" rx="2"/><path d="M5 8v8M19 8v8"/></svg></span><span class="session-label">Device cues<small>Reported haptic / LED pulses</small></span><strong id="mH">—</strong></div>
-<div class="session-row"><span class="session-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span><span class="session-label"><span id="scoreTitle">Score</span><small id="scoreSub">Speech — · Body —</small></span><strong id="mS">—</strong></div>
 </div><p class="note" id="sessionState">No session started yet.</p>
 <div class="ctl"><div class="session-intro"><span id="connectionHelp" class="connection-help" role="status">Connect the ESP32 over USB before starting a session.</span></div><button id="go" class="pbtn" aria-keyshortcuts="Space" title="Space" disabled>Start session</button><div class="two"><button id="end" class="gbtn" disabled>End session</button><button id="infBtn" class="gbtn" aria-expanded="false" aria-controls="infP">Live inference</button></div></div></div>
 <div class="extra">
