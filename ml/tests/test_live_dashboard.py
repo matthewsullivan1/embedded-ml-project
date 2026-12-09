@@ -62,7 +62,7 @@ def test_only_firmware_filler_events_create_bubbles():
     assert "col.count+=p.n" in html
     assert "col.count>=S.thr" in html
     assert "o.count=0" in html
-    assert 'deviceLevel = Number.isFinite(d.probs[1])' in html
+    assert 'deviceLevel = Number.isFinite(d.probs[0])' in html
     assert 'devicePace = Number.isFinite(d.pace)' in html
 
 
@@ -70,39 +70,67 @@ def test_device_readouts_have_full_confidence_and_offline_state():
     html = HTML.read_text(encoding="utf-8")
     live = html.split('<section id="page-voice"')[0]
     voice = html.split('<section id="page-voice"')[1].split('<section id="page-practice"')[0]
-    assert 'id="device-fluency"' in html
-    assert 'id="device-risk"' not in live, "The three status cards replace the percentage badge"
-    assert 'class="risk-status-row"' in live.split('<div class="live">')[0]
+    assert 'id="device-risk"' not in live
+    for removed in ('fluencyCard', 'device-fluency', 'paceLabel', 'feedbackCard', 'feedbackLabel'):
+        assert f'id="{removed}"' not in live
+    assert 'class="confidence-details"' not in live
+    assert 'class="coaching-bands"' not in live
     assert 'id="voice-risk"' not in voice, "My Voice should only contain adaptation guidance"
-    for label in ("silence", "speech", "uh", "um"):
-        assert f'id="confidence-{label}"' in html
-        assert f'id="confidence-{label}-bar"' in html
-    assert "d?.fluency" in html and "d?.risk" in html
+    assert 'id="trendCard"' in live and 'id="trendLabel"' in live
+    assert "Number.isFinite(d?.risk)" in html
     assert "d.probs" in html
     assert "renderTelemetry()" in html
     assert "deviceDisconnected()" in html
-    assert 'id="trendCard"' in live and 'id="feedbackCard"' in live
     assert 'id="stage"' in live and 'id="cw"' in live and 'id="cc"' in live
-    for metric in ("paceLabel", "trendLabel", "feedbackLabel"):
-        assert f'id="{metric}"' in live
+    assert "const count=9" in html
+    assert "for(let i=0;i<9;i++)" in html
+    assert "1-d.probs[0]" in html, "Speech activity comes from real model voice presence"
+    assert "model voice activity, not raw microphone audio" in html
+    assert "F.filler({word:d.label" in html, "Device filler events still make bubbles"
+    assert "RECENT GROUP" in html
     assert "$('#trendCard').dataset.tone=tone" in html
     assert "settledStatus(displayState.trend,nextTrend,now)" in html
     assert "now-slot.candidateAt>=dwell" in html
     assert "slot.samples>=3" in html
     assert "now-slot.lastSeen>=4500" in html
-    assert 'grid-template-areas:"stage side" "ctl side" "extra side"' in html
-    assert '@media(max-width:1180px)' in html
-    assert 'grid-template-areas:"stage" "ctl" "side" "extra"' in html
-    assert "$('#feedbackLabel').textContent=feedback" in html
+    assert '.live #patternsCard{grid-area:patterns' in html
+    assert '.live .baseline-card{grid-area:pace}' in html
+    assert '.live .stage{grid-area:audio' in html
+    assert '.live #visionCard{grid-area:video;' in html
+    assert '.live #sessionCard{grid-area:audio-summary}' in html
+    assert '.live #visionSessionCard{grid-area:video-summary}' in html
+    assert '"patterns pace" "audio video" "audio-summary video-summary"' in html
+    assert '"patterns" "pace" "audio" "audio-summary" "video" "video-summary"' in html
+    assert live.index('id="patternsCard"') < live.index('id="stage"') < live.index('id="sessionCard"') < live.index('id="visionCard"') < live.index('id="visionSessionCard"')
+    for metric in ('postureLabel', 'gestureLabel', 'orientationLabel', 'fusionCue'):
+        assert live.count(f'id="{metric}"') == 1
+    assert "sessionCueBaseline=deviceTelemetry" in html
+    assert "pulses-sessionCueBaseline" in html
+    assert "$('#mH').textContent=L.haptics" not in html
+    assert '.coach-summary .ctl .pbtn{width:100%;height:44px' in html
+    assert '.coach-summary .ctl .two .gbtn{flex:1 1 0' in html
+    assert "$('#fusionCue').textContent=enabled&&f.cue?f.message" in html
+    for action in ("start", "pause", "end", "heartbeat"):
+        assert f"sessionRequest('{action}')" in html, "Coaching session lease must survive UI changes"
+    patterns = live.split('id="patternsCard"', 1)[1].split('id="stage"', 1)[0]
+    assert 'id="trendCard"' in patterns and 'id="trendLabel"' in patterns
+    assert 'Per = personal' in patterns
+    assert 'counts:{um:0,uh:0,er:0,like:0,per:0}' in html
+    assert "bucket=Object.hasOwn(L.counts,word)?word:'per'" in html
+    assert "d.custom_filler" in html and "d.filler_event && (d.label === 'uh' || d.label === 'um')" in html
+    assert "const available=k==='um'||k==='uh'||enrolled||personal||v>0" in html
 
 
 def test_live_controls_and_calibration_feedback_are_present():
     html = HTML.read_text(encoding="utf-8")
     assert 'id="sessionPrompt"' in html
     assert 'id="go"' in html and 'disabled>Start session' in html
+    assert 'id="end" class="gbtn" disabled>End session' in html
+    assert "$('#end').disabled=!L.elapsed&&!L.running" in html
+    assert "!connected?'Vision offline'" in html
     assert 'class="card stage is-offline"' in html
-    assert 'class="card confidence-details"' in html
-    assert '<h2>${e[0]}</h2>' in html and '>Use prompt</button>' in html
+    assert 'id="infP" class="card" hidden' in html
+    assert '<h3>${esc(e[0])}</h3>' in html and 'Use prompt <svg' in html
     for name in ("pLang", "pGoal", "pCom"):
         assert f'for="{name}"' in html
     assert "d.type==='cal'" in html and "d.type==='cal_done'" in html
