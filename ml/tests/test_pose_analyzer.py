@@ -115,14 +115,15 @@ def test_single_cross_body_hand_and_clasped_hands_are_not_crossed_arms():
         assert not evaluate_pose_geometry(points)["arms_crossed"]
 
 
-def test_calibration_needs_fresh_stable_landmarks():
+def test_calibration_locks_on_one_click_with_fresh_landmarks():
     analyzer = PoseAnalyzer(model_path="/nonexistent/model.tflite", clock=lambda: 100.0)
     analyzer._last_result = {"person_present": True, "geometry_ready": True}
     analyzer._smoothed = _base_kps()
     analyzer._last_at = 80
-    assert not analyzer.calibrate_upright()[0]
+    assert not analyzer.calibrate_upright()[0]          # stale pose never locks
     analyzer._last_at = 99.8
-    assert not analyzer.calibrate_upright()[0]
+    assert analyzer.calibrate_upright()[0]              # fresh pose locks at once, no 2 s hold
+    assert abs(analyzer._baseline_neck_ratio - 0.6) < 1e-6
     for at in (99, 99.2, 99.4, 99.6, 99.8):
         analyzer._calibration_frames.append((at, _base_kps()))
     assert analyzer.calibrate_upright()[0]
@@ -174,3 +175,36 @@ def test_passive_pose_banner_text_is_descriptive_only():
         for imperative in ("uncross", "lift", "turn ", "move ", "raise ", "speak "):
             assert imperative not in tip
         assert tip.startswith("observed:")
+
+
+def test_fast_wave_or_jerk_turns_hands_red_even_when_not_speaking():
+    res = evaluate_pose_geometry(_base_kps(), hand_jerk=2.0)
+    assert res["hands_fast"]
+    assert res["guides"]["gesture_box"]["status"] == "issue"
+    assert res["guides"]["gesture_box"]["reason"] == "fast"
+    assert {b[2] for b in res["bones"] if b[0] in (7, 8, 9, 10) or b[1] in (7, 8, 9, 10)} == {"issue"}
+
+
+def test_hand_leaving_gesture_box_turns_red():
+    res = evaluate_pose_geometry(_base_kps(**{"9": (0.97, 0.60, 0.85)}))
+    assert res["hands_out_of_box"]
+    assert res["guides"]["gesture_box"]["status"] == "issue"
+    assert res["guides"]["gesture_box"]["reason"] == "outside"
+
+
+def test_calm_hands_inside_box_stay_green():
+    res = evaluate_pose_geometry(_base_kps(), hand_motion=0.3, hand_jerk=0.4)
+    assert not res["hands_fast"] and not res["hands_out_of_box"]
+    assert res["guides"]["gesture_box"]["status"] == "good"
+    assert res["guides"]["gesture_box"]["reason"] is None
+
+
+def test_recent_jerk_is_not_diluted_by_seconds_of_stillness():
+    pa = PoseAnalyzer(model_path="unused")
+    still = (0.30, 0.70, 0.9)
+    for i in range(30):  # 3 s still
+        pa._wrist_history.append((i * 0.1, still, still, 0.3))
+    for t, x in ((3.0, 0.45), (3.1, 0.30), (3.2, 0.45)):  # one hand waves back and forth
+        pa._wrist_history.append((t, still, (x, 0.70, 0.9), 0.3))
+    assert pa._compute_hand_motion() < 1.0
+    assert pa._compute_hand_motion(window=0.6) >= 1.5

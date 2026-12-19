@@ -179,8 +179,8 @@ BAD_POSE = dict(status="ready", person_present=True, geometry_ready=True, calibr
                 arms_crossed=True, hands_static=True)
 
 
-def test_movenet_pose_never_drives_cues_or_posture_state():
-    """MoveNet is only for the dashboard skeleton; decisions come from our camera CNN."""
+def test_movenet_pose_never_drives_cues():
+    """MoveNet may light the slouch lamp (posture state) but never fires coaching cues."""
     clock = Clock()
     engine = CoachFusion(clock=clock, posture_cues=True)
     engine.set_session(True)
@@ -189,25 +189,42 @@ def test_movenet_pose_never_drives_cues_or_posture_state():
         engine.ingest_audio(audio())
         engine.ingest_pose(BAD_POSE, at, at)
         assert engine.snapshot()["cue"] is None
-        assert engine.posture_state() == 0
+        assert engine.posture_state() == 2
 
 
-def test_posture_state_comes_only_from_camera_cnn():
+def test_movenet_slouch_counts_as_bad_posture():
+    # Mari's call: the dashboard's MoveNet slouch must also drive the light, not only the camera CNN.
     clock = Clock()
     engine = CoachFusion(clock=clock)
     engine.ingest_pose(BAD_POSE, 0.0, 0)
+    assert engine.posture_state() == 2                       # no CNN, MoveNet slouch -> bad
+    engine.ingest_vision(vision(0, state="front_facing"))
+    assert engine.posture_state() == 2                       # either source saying slouch is enough
+    engine.ingest_pose(dict(BAD_POSE, slouching=False), 0.0, 1)
+    assert engine.posture_state() == 1                       # both upright -> good
+    engine.ingest_pose(dict(BAD_POSE, calibrated=False), 0.0, 2)
+    engine.ingest_vision(vision(1, state="unknown"))
+    assert engine.posture_state() == 0                       # no upright reference -> unknown
+    engine.ingest_pose(BAD_POSE, 0.0, 3)
+    clock.value = 3.0
+    assert engine.posture_state() == 0                       # stale pose -> unknown
+
+
+def test_posture_state_from_camera_cnn():
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
     seq = iter(range(100))
     def state(**changes):
         engine.ingest_vision(vision(next(seq), **changes))
         return engine.posture_state()
-    assert state(state="front_facing") == 1      # pose says slouching; CNN wins
+    assert state(state="front_facing") == 1
     assert state(state="arms_crossed") == 1      # arms are a cue, not a body-score fault
     assert state(state="looking_down") == 2      # looking_down counts as slouching
     assert state(state="turned_away") == 2
-    for unusable in ({"state": "unknown"}, {"state": "looking_down", "confidence": 0.79},
+    for unusable in ({"state": "unknown"}, {"state": "looking_down", "confidence": 0.59},
                      {"state": "looking_down", "model_preprocessing": "native-gray96-v1"},
                      {"status": "model_missing", "state": "unknown", "confidence": 0}):
-        assert state(**unusable) == 0            # can't tell -> unknown, never MoveNet
+        assert state(**unusable) == 0            # can't tell and no pose -> unknown
     state(state="looking_down")
     clock.value = 3.0
     assert engine.posture_state() == 0           # stale camera
@@ -220,6 +237,23 @@ def test_looking_down_cues_lift_posture():
         assert feed(engine, clock, at, state="looking_down")["cue"] is None
     assert feed(engine, clock, 3, state="looking_down")["cue"] == "lift_posture"
     assert engine.events[-1]["source"] == "camera_cnn"
+
+
+def test_looking_down_has_a_lower_gate_than_other_labels():
+    # Atique's fixed-camera model: slouch scores 0.65-0.71 while non-slouch frames stay <= 0.03.
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    assert engine.ingest_vision(vision(0, state="looking_down", confidence=0.65))
+    assert engine.posture_state() == 2
+    assert engine.snapshot()["vision_state"] == "looking_down"
+    assert engine.ingest_vision(vision(1, state="looking_down", confidence=0.55))
+    assert engine.posture_state() == 0
+    assert engine.ingest_vision(vision(2, state="turned_away", confidence=0.65))
+    assert engine.posture_state() == 0                        # other labels keep 0.8
+    clock = Clock()
+    engine = CoachFusion(clock=clock)
+    cues = [feed(engine, clock, at, state="looking_down", confidence=0.65)["cue"] for at in range(4)]
+    assert cues[-1] == "lift_posture"
 
 
 def test_score_and_posture_light_come_from_the_speech_board():

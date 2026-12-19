@@ -43,6 +43,9 @@ class CoachFusion:
     CUE_S = 4.0
     COOLDOWN_S = 12.0
     MIN_CONFIDENCE = 0.8
+    # shortcut: per-presenter fixed-camera model scores slouch 0.65-0.71 (non-slouch <= 0.03);
+    # raise back to 0.8 once a multi-person model is confident.
+    MIN_CONFIDENCE_BY_STATE = {"looking_down": 0.6}
 
     def __init__(self, posture_cues=False, clock=time.monotonic):
         self.clock = clock
@@ -148,15 +151,19 @@ class CoachFusion:
         return 0 if good is None else (1 if good else 2)
 
     def _good_position(self, now):
-        """Camera CNN only (MoveNet just draws the skeleton). None when the CNN can't tell."""
-        if not (self.vision and now - self.vision_at <= self.STALE_S
+        """Bad if the camera CNN or the calibrated MoveNet pose says so (Mari's call: the
+        dashboard's slouch must light the lamp). None when neither source can tell."""
+        cnn = None
+        if (self.vision and now - self.vision_at <= self.STALE_S
                 and self.vision_compatible() and self.vision.get("status") == "ready"
-                and self.vision.get("confidence", 0) >= self.MIN_CONFIDENCE):
-            return None
-        state = self.vision.get("state")
-        if state == "unknown":
-            return None
-        return state not in ("looking_down", "turned_away")  # looking_down = slouching
+                and self._confident(self.vision) and self.vision.get("state") != "unknown"):
+            cnn = self.vision["state"] not in ("looking_down", "turned_away")  # looking_down = slouching
+        pose = self.pose if self.pose and now - self.pose_at <= self.STALE_S else {}
+        movenet = (not pose.get("slouching")) if (pose.get("status") == "ready" and pose.get("calibrated")
+                                               and pose.get("person_present")) else None
+        if cnn is False or movenet is False:
+            return False
+        return None if cnn is None and movenet is None else True
 
     def _score(self):
         board = self.audio if self.audio and self.clock() - self.audio_at <= self.STALE_S else {}
@@ -174,6 +181,10 @@ class CoachFusion:
         return bool(self.vision and self.vision.get("preprocessing")
                     and self.vision.get("preprocessing") == self.vision.get("model_preprocessing"))
 
+    def _confident(self, packet):
+        floor = self.MIN_CONFIDENCE_BY_STATE.get(packet.get("state"), self.MIN_CONFIDENCE)
+        return packet.get("confidence", 0) >= floor
+
     def _candidate(self, now):
         if (not self.session_active or not self.audio
                 or now - self.audio_at > self.STALE_S
@@ -183,7 +194,7 @@ class CoachFusion:
         cnn = (self.vision and now - self.vision_at <= self.STALE_S
                and abs(self.audio_at - self.vision_at) <= self.ALIGN_S
                and self.vision["status"] == "ready"
-               and self.vision["confidence"] >= self.MIN_CONFIDENCE
+               and self._confident(self.vision)
                and self.vision_compatible())
         if not cnn:
             return None
@@ -203,7 +214,7 @@ class CoachFusion:
         status = self.vision["status"] if vision_fresh else "disconnected"
         state = self.vision["state"] if vision_fresh and status == "ready" else "unknown"
         confidence = self.vision["confidence"] if vision_fresh and status == "ready" else None
-        if confidence is not None and confidence < self.MIN_CONFIDENCE:
+        if confidence is not None and not self._confident(self.vision):
             state = "unknown"
         candidate = self._candidate(now)
         if not candidate or candidate != self.candidate:

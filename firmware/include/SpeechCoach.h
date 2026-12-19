@@ -55,6 +55,12 @@ public:
 
     void reset();
 
+    // A custom-word match may override CNN uh/um only when the CNN itself leans speech:
+    // "ani" and "um" share a vowel + nasal, so the DTW template otherwise steals real ums.
+    static bool customOverridesCnn(const float probs[ModelRunner::kNumClasses]) {
+        return probs[2] + probs[3] < probs[1];
+    }
+
     CoachSnapshot update(
         const float features[AudioConfig::FEATURE_FRAME_COUNT][AudioConfig::MFCC_COUNT],
         const float probs[ModelRunner::kNumClasses],

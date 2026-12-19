@@ -48,7 +48,7 @@ def test_commands_always_target_audio():
             hub.close()
 
 
-def test_combined_cue_sends_double_pulse_only_to_audio_board():
+def test_vision_cue_updates_posture_without_vibration():
     import time
 
     with patch("live_dashboard.SerialHub", FakeReader):
@@ -74,14 +74,32 @@ def test_combined_cue_sends_double_pulse_only_to_audio_board():
                     preprocessing="rgb565240-gray96-v1", model_preprocessing="rgb565240-gray96-v1",
                 ))
             hub.tick_once()
-            assert hub.audio.commands.count("j") == 1
+            assert "j" not in hub.audio.commands
             assert hub.vision.commands == []
             assert hub.session_action("pause", "test-client")[0]
             hub.send_command("j")
             hub.tick_once()
-            assert hub.audio.commands.count("j") == 1
+            assert "j" not in hub.audio.commands
             assert not hub.engine.session_active
             assert {"coach_session": 0, "coach_end": 0} in hub.audio.commands
+        finally:
+            hub.close()
+
+
+def test_bubble_pop_buzz_reaches_audio_only_during_live_coaching():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        try:
+            hub.send_command("v")
+            assert "v" not in hub.audio.commands          # no session: no buzz
+            hub._audio_packet(dict(type="step", label="speech", probs=[0, 1, 0, 0],
+                                   profile="user1", obs=False, session_control=1))
+            assert hub.session_action("start", "test-client")[0]
+            hub.send_command("v")
+            assert hub.audio.commands.count("v") == 1
+            assert hub.vision.commands == []
         finally:
             hub.close()
 

@@ -78,8 +78,8 @@ volatile float g_noiseFloor = 0.0f;
 static CoachSnapshot g_lastSnap{};
 static bool g_hasSnap = false;
 static const char* g_activeProfile = "user1";
-// Start in silent observation mode so automatic predictor learning is not confounded by cues
-static bool g_observationMode = true;
+// Boot into live coaching so the bubble-pop buzz works without a manual toggle; observe ('o') still mutes cues
+static bool g_observationMode = false;  // cues still need a dashboard session lease (CoachingGate)
 static uint32_t g_nextFillerEventId = 1;
 static uint32_t g_lastSpeechSampleMs = 0;
 static uint32_t g_lastScoreSampleMs = 0;
@@ -97,8 +97,9 @@ static const char* hapticModeName() {
     return HapticConfig::USE_LED_STUB ? "led" : "drv2605l";
 }
 
-static bool triggerHapticCue(HapticEffect effect, bool recordIntervention) {
-    if (!coachingAllowed() || millis() - g_lastHapticMs < kHapticCooldownMs) return false;
+static bool triggerHapticCue(HapticEffect effect, bool recordIntervention, bool force = false) {
+    if (!coachingAllowed() || (!force && millis() - g_lastHapticMs < kHapticCooldownMs)) return false;
+    if (force) haptic.stop();  // the bubble pop must land even over a running pulse
     if (!haptic.playEffect(effect)) {
         return false;
     }
@@ -336,6 +337,8 @@ static void dispatchCommand(char cmd) {
         triggerHapticCue(HapticEffect::SinglePulse, true);
     } else if (cmd == 'j' || cmd == 'J') {
         triggerHapticCue(HapticEffect::DoublePulse, true);
+    } else if (cmd == 'v' || cmd == 'V') {
+        triggerHapticCue(HapticEffect::PopBuzz, true, true);  // dashboard bubble pop (3 fillers)
     } else if ((cmd == 's' || cmd == 'S') && g_hasSnap) {
         speechCoach.printReport(g_lastSnap);
         const OutcomeStats& os = outcomeMatcher.stats();
@@ -569,9 +572,11 @@ static void inferenceTask(void* /*param*/) {
                                                : rawPreFiller;
 
                 // Scan enrolled custom filler words (e.g. "ani", "matlab") on ALL voiced
-                // windows BEFORE SpeechCoach so custom fillers override false CNN uh/um hits.
+                // windows BEFORE SpeechCoach so custom fillers override false CNN uh/um hits
+                // (only when the CNN leans speech, so a real um is never relabelled as the custom word).
                 const bool voicedWindow = (finalProbs[0] < 0.45f);
-                const CustomDetectResult cw = customFiller.detect(inferenceInput, voicedWindow);
+                CustomDetectResult cw = customFiller.detect(inferenceInput, voicedWindow);
+                if (cw.detected && !SpeechCoach::customOverridesCnn(finalProbs)) cw.detected = false;
 
                 g_lastSnap = speechCoach.update(
                     inferenceInput,
@@ -672,11 +677,6 @@ static void inferenceTask(void* /*param*/) {
                                 triggerHapticCue(HapticEffect::DoublePulse, true);
                             }
                         }
-                    }
-                }
-                if (coachingAllowed() && (nowMs - g_lastHapticMs >= kHapticCooldownMs)) {
-                    if (g_lastSnap.newFillerEvent || cw.detected || g_lastSnap.earlyWarning) {
-                        triggerHapticCue(HapticEffect::SinglePulse, true);
                     }
                 }
                 if (!coachingAllowed() || nowMs > lastTipUntilMs) {

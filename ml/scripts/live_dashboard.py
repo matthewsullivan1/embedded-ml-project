@@ -153,7 +153,7 @@ class SerialHub:
     def send_command(self, ch: str) -> None:
         if self.role != "audio":
             return
-        if ch in {"1", "2", "3", "c", "k", "p", "r", "s", "x", "o", "b", "f", "w", "h", "j"}:
+        if ch in {"1", "2", "3", "c", "k", "p", "r", "s", "x", "o", "b", "f", "w", "h", "j", "v"}:
             with self.lock:
                 if self.ser is not None:
                     try:
@@ -226,7 +226,6 @@ class CoachHub:
         self.pose_jpg: bytes | None = None
         self.pose_frame_seq = 0
         self.pose_frame_at = float("-inf")
-        self._last_haptic_event = None
         self._last_posture_alert = False
         self._last_alert_sent = float("-inf")
         self._last_posture_sent = float("-inf")
@@ -377,11 +376,6 @@ class CoachHub:
                 if now - self.session_heartbeat > 5.0:
                     self.engine.set_session(False)
                 snap = self._snapshot_locked()
-                last_ev = self.engine.events[-1] if self.engine.events else None
-                trigger = bool(last_ev and last_ev is not self._last_haptic_event
-                               and snap["session_active"] and snap["cue"] and not snap["observation_mode"])
-                if trigger:
-                    self._last_haptic_event = last_ev
                 alert = snap["posture_alert"] = self.engine.posture_alert()
                 self._publish_locked(snap)
             if now - self.last_lease >= 0.8:
@@ -397,8 +391,6 @@ class CoachHub:
                 self.vision.send_posture_alert(alert)
                 self._last_posture_alert = alert
                 self._last_alert_sent = now
-            if trigger:
-                self.audio.send_command("j")
 
     def session_action(self, action, owner):
         if action not in {"start", "heartbeat", "pause", "end"} or not isinstance(owner, str) or not 1 <= len(owner) <= 64:
@@ -447,7 +439,7 @@ class CoachHub:
 
     def send_command(self, command):
         with self.control_lock:
-            if command in {"h", "j"}:
+            if command in {"h", "j", "v"}:  # v = bubble-pop buzz (strongest)
                 with self.lock:
                     snap = self.engine.snapshot()
                     if not snap["session_active"] or snap["observation_mode"]:

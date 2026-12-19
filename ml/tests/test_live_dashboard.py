@@ -59,6 +59,77 @@ def test_reference_is_served_and_scripts_parse():
                for n in ast.walk(handler))
 
 
+def test_bubble_pop_sends_strongest_buzz_to_speech_board():
+    html = HTML.read_text(encoding="utf-8")
+    # Only the 3-filler threshold buzzes the board (not the test button or board echoes),
+    # and the buzz lands exactly when the bubble visibly pops (Mari's call).
+    assert "col.fired=1;F.haptic();boardPopBuzz();col.count=pending" in html
+    assert "popN" not in html
+    assert "if(++col.count>=S.thr){F.haptic();boardPopBuzz()}" in html
+    assert "const pending=col.count-S.thr" in html and "col.count=pending" in html
+
+
+def test_automatic_haptics_are_pace_and_pop_only():
+    source = (HTML.parents[2] / "firmware/src/main.cpp").read_text()
+    automatic = source.split("static void inferenceTask(void*", 1)[1]
+    assert "triggerHapticCue(HapticEffect::SinglePulse" not in automatic
+    assert "triggerHapticCue(HapticEffect::DoublePulse" in automatic
+    assert "triggerHapticCue(HapticEffect::PopBuzz, true, true)" in source
+    assert "USE_LED_STUB = false" in (HTML.parents[2] / "firmware/include/HapticConfig.h").read_text()
+
+
+def test_bubble_session_and_dashboard_contract():
+    html = HTML.read_text(encoding="utf-8")
+    # Hidden/covered tabs pause requestAnimationFrame; a timer keeps the bubble physics (and so
+    # the pop + buzz) running, catching up in 50 ms steps.
+    assert "setInterval(()=>{if(!document.hidden||!W||stage.classList.contains('is-offline')||reducedMotion.matches)return;" in html
+    # Physics runs on every route; only drawing needs the live page, so the pop still lands on My Voice.
+    assert "if(W&&!stage.classList.contains('is-offline')&&!document.hidden){if(!reducedMotion.matches){step(dt);if(state.route==='live')draw(now/1000)}" in html
+    # A new/ended session starts the bubble count from zero (no early pop from last session's fillers).
+    assert "sessionCueBaseline=null;inf=[];E.clear()}" in html
+    # Personal-word enrollment records negative speech internally; its windows must not flood
+    # the correction-candidate list or look like extra words being trained.
+    assert "slCandidates.length = 0;\n  slRenderCandidates();" in html
+    assert "if(!cwEnrolling && d.custom_filler" in html
+    # Fast/jerky hands or a hand outside the gesture box paint the wrists and box red.
+    assert "(pose.hands_fast||pose.hands_out_of_box))st='issue'" in html
+    assert "gb.reason==='fast'?'GESTURE ZONE · TOO FAST'" in html
+    assert "else if(!cwEnrolling && Number.isFinite(d.event_id)" in html
+    # Fillers outside a running session (idle/paused) make no bubbles, so they cannot pre-fill the pop.
+    assert "const F={filler(ev){if(!S.run||!state.live.running)return;" in html
+    assert "fetch('/cmd?c=v',{method:'POST'})" in html
+    # Board buzz must not depend on the hidden demo "Haptic feedback" switch (default off);
+    # the host already gates it on a live session and observation mode.
+    assert "function boardPopBuzz(){if(S.esp)fetch" in html
+
+
+def test_paused_third_filler_pops_once_after_resume():
+    html = HTML.read_text(encoding="utf-8")
+    step = html[html.index("function step(dt)"):html.index("const css=getComputedStyle")]
+    subprocess.run(["node"], input=step + """
+        const assert = require('node:assert/strict');
+        const state = {live:{running:false}}, S = {run:true, thr:3};
+        const col = {count:3, state:1, st:0.9, fired:0, r:14, pulse:0};
+        const rMax = 20, SR = 10, bubbles = [], F = {haptic(){col.state=0}};
+        let acc = 0, parts = [], rips = [], buzzes = 0;
+        function push() {}
+        function boardPopBuzz() { buzzes++; }
+        for (let i=0; i<20; i++) step(.05);
+        assert.deepEqual([col.st, col.count, buzzes], [0.9, 3, 0]);
+        state.live.running = true;
+        for (let i=0; i<20; i++) step(.05);
+        assert.deepEqual([col.count, buzzes], [0, 1]);
+    """, text=True, check=True)
+
+
+def test_bubble_pops_at_three_fillers():
+    html = HTML.read_text(encoding="utf-8")
+    assert "const POP_AT=3;" in html
+    assert "S.thr=st.simulation?st.threshold:POP_AT" in html
+    assert '<span id="vT">3</span> fillers' in html
+    assert "threshold:5" not in html and "o.threshold=5" not in html and "Five fillers" not in html
+
+
 def test_only_firmware_filler_events_create_bubbles():
     html = HTML.read_text(encoding="utf-8")
     assert 'd.filler_event && (d.label === \'uh\' || d.label === \'um\')' in html

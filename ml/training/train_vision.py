@@ -36,11 +36,16 @@ SUPPORTED_MICRO_OPS = {
 }
 
 
-def load_sessions(root, sessions):
+def load_sessions(root, sessions, require_all=True):
+    """A session may hold only some classes (e.g. 4-class or upright/down-only captures)."""
     images, labels = [], []
     for session in sessions:
+        if not (root / session).is_dir():
+            raise ValueError(f"Missing session directory: {root / session}")
         for label, name in enumerate(LABELS):
             paths = sorted((root / session / name).glob("*.png"))
+            if not (root / session / name).is_dir():
+                continue
             if len(paths) < 5:
                 raise ValueError(f"Need at least 5 images in {root / session / name}")
             for path in paths:
@@ -49,7 +54,25 @@ def load_sessions(root, sessions):
                         raise ValueError(f"Expected original 96x96 grayscale capture: {path}")
                     images.append(np.asarray(image, dtype=np.float32)[..., None] / 255.0)
                 labels.append(label)
+    missing = [name for i, name in enumerate(LABELS) if i not in labels]
+    if missing and require_all:
+        raise ValueError(f"No images for {missing} in sessions {sessions}")
     return np.stack(images), np.asarray(labels, dtype=np.int32)
+
+
+def widen(old, new):
+    """Copy a checkpoint layer's weights into a same-shaped or wider (more classes) layer."""
+    out = []
+    for o, n in zip(old, new):
+        if o.shape == n.shape:
+            out.append(o.copy())
+        elif o.shape[:-1] == n.shape[:-1] and o.shape[-1] < n.shape[-1]:
+            w = n.copy()
+            w[..., :o.shape[-1]] = o  # old classes keep their weights; new ones start fresh
+            out.append(w)
+        else:
+            raise ValueError(f"Checkpoint layer {o.shape} does not fit {n.shape}")
+    return out
 
 
 def evaluate_int8(encoded, images, labels):
@@ -102,6 +125,10 @@ def main():
     parser.add_argument("--test", nargs="+", default=[], help="Optional test sessions; omit during model development")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--patience", type=int, default=10, help="Early-stop patience; raise it when tiny validation sets make val_loss noisy")
+    parser.add_argument("--monitor", choices=("val_loss", "val_accuracy"), default="val_loss",
+                        help="Metric that picks the kept epoch; val_accuracy is steadier on tiny validation sets")
+    parser.add_argument("--init-from", type=Path, help="Fine-tune from a .keras checkpoint (may have fewer classes)")
     args = parser.parse_args()
     groups = [set(args.train), set(args.validation), set(args.test)]
     if any(groups[i] & groups[j] for i in range(3) for j in range(i + 1, 3)):
@@ -128,6 +155,12 @@ def main():
         ])
 
     model = build_model()
+    if args.init_from:
+        old = tf.keras.models.load_model(args.init_from)
+        if len(old.layers) != len(model.layers):
+            raise ValueError("Checkpoint architecture does not match build_model()")
+        for new_layer, old_layer in zip(model.layers, old.layers):
+            new_layer.set_weights(widen(old_layer.get_weights(), new_layer.get_weights()))
     model.compile(optimizer=tf.keras.optimizers.Adam(1e-3), loss="sparse_categorical_crossentropy",
                   metrics=["accuracy"])
     counts = np.bincount(train_y, minlength=len(LABELS))
@@ -147,7 +180,8 @@ def main():
     history = model.fit(batches, validation_data=(val_x, val_y), epochs=args.epochs,
               class_weight={i: len(train_y)/(len(LABELS)*int(n)) for i, n in enumerate(counts)},
               verbose=2,
-              callbacks=[tf.keras.callbacks.EarlyStopping(patience=10, restore_best_weights=True)])
+              callbacks=[tf.keras.callbacks.EarlyStopping(monitor=args.monitor, patience=args.patience,
+                                                          restore_best_weights=True)])
     export_model = build_model(batch_size=1)
     export_model.set_weights(model.get_weights())
     converter = tf.lite.TFLiteConverter.from_keras_model(export_model)
@@ -161,6 +195,7 @@ def main():
     encoded = converter.convert()
     report = {
         "labels": LABELS, "train_sessions": args.train, "validation_sessions": args.validation,
+        "init_from": str(args.init_from) if args.init_from else None,
         "test_sessions": args.test, "test_count": 0,
         "validation": evaluate_int8(encoded, val_x, val_y), "model_bytes": len(encoded),
         "model_sha256": hashlib.sha256(encoded).hexdigest(),
@@ -173,7 +208,7 @@ def main():
         "hardware_latency_ms": None, "hardware_validated": False,
     }
     if args.test:
-        test_x, test_y = load_sessions(args.data, args.test)
+        test_x, test_y = load_sessions(args.data, args.test, require_all=False)
         result = evaluate_int8(encoded, test_x, test_y)
         report["test_count"] = result.pop("count")
         report.update(result)

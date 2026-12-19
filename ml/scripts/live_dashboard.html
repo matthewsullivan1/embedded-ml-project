@@ -465,7 +465,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 </div></div>
 <div class="card vstats"><div class="spills">
 <div class="spill"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><div><b id="vMost">—</b><small>Most frequent</small></div></div>
-<div class="spill"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 16h14"/><circle cx="9" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg></span><div><b><span id="vT">5</span> fillers</b><small>Visual pop at</small></div></div>
+<div class="spill"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 16h14"/><circle cx="9" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg></span><div><b><span id="vT">3</span> fillers</b><small>Visual pop at</small></div></div>
 <div class="spill"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 20h12M5 8h14"/><path d="M5 8l-3 6a3 3 0 0 0 6 0zM19 8l-3 6a3 3 0 0 0 6 0z"/></svg></span><div><b>Firmware</b><small>Device sensitivity</small></div></div>
 <div class="spill"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/></svg></span><div><b id="vS">0</b><small>Sessions saved here</small></div></div>
 </div></div></div></div></section>
@@ -483,7 +483,8 @@ const EX=[['Intentional Pause','60 sec','Replace a habitual filler with a delibe
 ['Everyday Chat','4 min','Practice an easy, natural exchange.','Explain your favorite way to spend a free afternoon.','<path d="M4 5h16v11H9l-5 4z"/>'],
 ['Storytelling','6 min','Use detail and pauses to carry a story.','Tell the story of a time you changed your mind.','<path d="M12 3l9 9-9 9-9-9z"/>'],
 ['Independent Speaking','5 min','Speak without cues, reflect after.','What would you like to make more time for?','<path d="M7 17L17 7M8 7h9v9"/>']];
-const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:false,threshold:5,intensity:66,endpoint:'',sessions:0,
+const POP_AT=3;// fillers per bubble pop (and board pop buzz)
+const DEF={route:'live',active:'device',simulation:false,connected:false,haptic:false,threshold:POP_AT,intensity:66,endpoint:'',sessions:0,
 profiles:[{id:'device',name:'ESP32 profile',lang:'English',goal:'Present with more ease',com:'Comfortable and growing'}],
 live:{running:false,startedAt:null,elapsed:0,total:0,haptics:0,counts:{um:0,uh:0,per:0},time:{silence:0,speech:0},prompt:DP,target:0}};
 let lastStepAt=0,lastStepLabel=null,state=load(),cwWords=[],inf=[],tH,toastH,ws=null,wsT,devErr='',endArm=null,devicePace=null,deviceBasePace=null,deviceHasBase=false,devicePaceCal=false,devicePacePct=0,deviceCounts={uh:0,um:0},deviceAdapted=false,lastDeviceReading=0,deviceTelemetry=null,sessionCueBaseline=null,calibrationState='idle',calibrationMessage='',calTimer,cwEnrolling=false,cwMessage='',lastShellKey='',lastPatsKey='',lastInfKey='',lastVoiceChipsKey='';
@@ -497,7 +498,7 @@ async function sessionRequest(action){
 setInterval(async()=>{if(!state.live.running||sessionBusy)return;try{await sessionRequest('heartbeat')}catch(e){state.live.running=false;lastStepAt=0;lastStepLabel=null;clearInterval(tH);renderLive();renderFusion();toast(e.message)}},2000);
 window.addEventListener('pagehide',()=>{if(state.live.running)fetch('/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',owner:sessionOwner}),keepalive:true}).catch(()=>{})});
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'{}'),d=structuredClone(DEF),o={...d,...s,live:{...d.live,...(s.live||{})}};o.live.running=false;o.live.startedAt=null;if(!ROUTES.includes(o.route))o.route='live';if(!Array.isArray(o.profiles)||!o.profiles.length)o.profiles=d.profiles;o.profiles=o.profiles.map(p=>({...d.profiles[0],...p,id:String(p.id),name:String(p.name||'Profile').slice(0,40)}));if(!o.profiles.some(p=>p.id===o.active))o.active=o.profiles[0].id;
-const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=5;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
+const num=(v,lo,hi,f)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):f;o.threshold=POP_AT;o.intensity=num(o.intensity,20,100,66);o.sessions=Math.floor(num(o.sessions,0,1e6,0));o.simulation=false;o.active='device';o.profiles=d.profiles;
 const L=o.live;L.elapsed=num(L.elapsed,0,86400,0);L.total=Math.floor(num(L.total,0,1e5,0));L.haptics=Math.floor(num(L.haptics,0,1e5,0));L.target=num(L.target,0,3600,0);L.prompt=String(L.prompt||DP);const legacyPersonal=Object.entries(L.counts||{}).filter(([k])=>!(k in d.live.counts)).reduce((sum,[,v])=>sum+Math.floor(num(v,0,1e5,0)),0);L.counts={...d.live.counts,...Object.fromEntries(Object.entries(L.counts||{}).filter(([k])=>k in d.live.counts).map(([k,v])=>[k,Math.floor(num(v,0,1e5,0))]))};L.counts.per+=legacyPersonal;L.time={silence:num(L.time?.silence,0,86400,0),speech:num(L.time?.speech,0,86400,0)};
 if(typeof o.endpoint!=='string'||!o.endpoint)o.endpoint=DEF.endpoint;return o}catch{return structuredClone(DEF)}}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}};
@@ -548,7 +549,7 @@ if(document.activeElement!==$('#pCom'))$('#pCom').value=p.com;
 $('#vB').textContent=devicePaceCal?`${devicePacePct}%`:deviceHasBase&&deviceBasePace!==null?deviceBasePace.toFixed(1)+' syl/s':'—';
 $('#vL').textContent=devicePace!==null?devicePace.toFixed(1)+' syl/s':'—';
 const vbNote=$('#vBaseNote');if(vbNote)vbNote.firstChild.textContent=deviceHasBase?'Saved on ESP32 · ':devicePaceCal?'Calibrating 60s baseline · ':'Not in USB telemetry · ';
-$('#vT').textContent='5';$('#vS').textContent=state.sessions;$('#personalStatus').textContent=state.connected?(deviceAdapted?'Active':'General model'):'Waiting for device';
+$('#vT').textContent=POP_AT;$('#vS').textContent=state.sessions;$('#personalStatus').textContent=state.connected?(deviceAdapted?'Active':'General model'):'Waiting for device';
 $$('[data-sl-cmd]').forEach(b=>{b.disabled=!state.connected});
 const topWord=Object.entries(state.live.counts).sort((a,b)=>b[1]-a[1])[0];
 $('#vMost').textContent=(topWord&&topWord[1]>0)?topWord[0]:(deviceCounts.uh+deviceCounts.um===0?'—':deviceCounts.uh>=deviceCounts.um?'uh':'um');
@@ -595,7 +596,7 @@ function drawPoseSkeleton(pose){
    ctx.setLineDash([]);
    ctx.font='600 10px "JetBrains Mono",monospace';
    ctx.fillStyle=colors[gb.status]||colors.good;
-   ctx.fillText(gb.active?'GESTURE ZONE · ACTIVE':'GESTURE ZONE',gx+8,Math.min(h-10,gy+14));
+   ctx.fillText(gb.reason==='fast'?'GESTURE ZONE · TOO FAST':gb.reason==='outside'?'GESTURE ZONE · HAND OUTSIDE':gb.active?'GESTURE ZONE · ACTIVE':'GESTURE ZONE',gx+8,Math.min(h-10,gy+14));
    ctx.restore();
   }
   const sl=pose.guides.shoulder_line;
@@ -634,6 +635,7 @@ function drawPoseSkeleton(pose){
    else if(isShoulder&&pose.slouching)st='issue';
    else if(isShoulder&&pose.uneven_shoulders)st='warn';
    else if(i>=7&&i<=10&&pose.arms_crossed)st='issue';
+   else if(i>=7&&i<=10&&(pose.hands_fast||pose.hands_out_of_box))st='issue';
    else if(i>=7&&i<=10&&pose.hands_static)st='warn';
    const col=colors[st];
    ctx.save();
@@ -754,14 +756,14 @@ if(!L.elapsed)sessionCueBaseline=deviceTelemetry&&Date.now()-lastDeviceReading<5
 await sessionRequest('start');awaitingFinalScore=false;finalScore=null;lastStepAt=0;lastStepLabel=null;L.running=true;L.startedAt=Date.now()-L.elapsed*1000;clearInterval(tH);tH=setInterval(()=>{L.elapsed=Math.floor((Date.now()-L.startedAt)/1000);if(L.target&&L.elapsed>=L.target){endSession(true);return}renderLive()},500);addInf('Session started')}renderLive();renderFusion();save()}catch(e){toast(e.message)}finally{sessionBusy=false}}
 async function endSession(auto){if(sessionBusy)return;sessionBusy=true;const L=state.live;disarm();L.running=false;awaitingFinalScore=true;finalRequestedAt=lastFusionAt;lastStepAt=0;lastStepLabel=null;clearInterval(tH);renderLive();renderFusion();try{await sessionRequest('end')}catch(e){toast('Connection lost; coaching will mute when its lease expires.')}finally{sessionBusy=false}if(L.elapsed<5){resetLive();renderLive();save();toast('Too short to save. Speak for at least 5 seconds.');return}const fpm=L.total/(L.elapsed/60);state.sessions++;
 resetLive();renderLive();save();toast(`${auto?'Time is up. ':''}Session saved in this browser · ${fpm.toFixed(1)} fillers / min`)}
-function resetLive(p=DP,t=0){clearInterval(tH);lastStepAt=0;lastStepLabel=null;state.live={...structuredClone(DEF.live),prompt:p,target:t};sessionCueBaseline=null;inf=[]}
+function resetLive(p=DP,t=0){clearInterval(tH);lastStepAt=0;lastStepLabel=null;state.live={...structuredClone(DEF.live),prompt:p,target:t};sessionCueBaseline=null;inf=[];E.clear()}
 const ROT_PROMPTS=[DP,CALP,...EX.map(e=>e[3])];
 let rotIdx=0,rotTimer=null;
 function flashPrompt(){const pb=$('#livePromptBar');if(pb){pb.classList.add('fresh');setTimeout(()=>pb.classList.remove('fresh'),1200)}}
 function startPromptRotation(){clearInterval(rotTimer);rotIdx=Math.max(0,ROT_PROMPTS.indexOf(state.live.prompt));rotTimer=setInterval(()=>{if(state.live.running)return;rotIdx=(rotIdx+1)%ROT_PROMPTS.length;state.live.prompt=ROT_PROMPTS[rotIdx];renderLive();flashPrompt();save()},30000)}
 function disarm(){clearTimeout(endArm);endArm=null;const b=$('#end');b.textContent='End session';b.classList.remove('arm')}
 function onFiller(ev){const L=state.live,word=String(ev.word||'um').trim().toLowerCase()||'um',bucket=Object.hasOwn(L.counts,word)?word:'per';if(L.running){L.total++;L.counts[bucket]++;addInf(word+' detected',Number(ev.confidence).toFixed(2))}$('#sr').textContent=`Filler detected: ${word}.`;if(state.route==='live')renderLive();save()}
-function onPop(){if(state.live.running){state.live.haptics++;addInf('visual pop')}$('#sr').textContent='Five fillers detected. Visual pop.';renderLive();save()}
+function onPop(){if(state.live.running){state.live.haptics++;addInf('visual pop')}$('#sr').textContent=`${POP_AT} fillers detected. Visual pop.`;renderLive();save()}
 function utter(w){if(!state.live.running){toast('Start a session first.');return}E.utter(w)}
 function connect(){if(state.simulation){toast('Turn off Simulation to connect a device.');return}
 if(ws&&ws.readyState<=1){toast('Already connecting or connected.');return}
@@ -793,7 +795,7 @@ $('#pg').onclick=e=>{const b=e.target.closest('[data-ex]');if(!b)return;const x=
 const A=$('#cw'),C=$('#cc'),a=A.getContext('2d'),c=C.getContext('2d'),stage=$('#stage');
 const PX=2,SR=60,SPEED=PX*SR,N=4096,up=new Float32Array(N),dn=new Float32Array(N),fl=new Float32Array(N);
 let n=0,W=0,H=0,DPR,cy,AMP,U1,rMax,acc=0;
-const S={run:false,demo:true,gain:1,hapticOn:true,preview:false,mic:false,thr:5,esp:false};
+const S={run:false,demo:true,gain:1,hapticOn:true,preview:false,mic:false,thr:POP_AT,esp:false};
 const col={x:0,y:0,count:0,r:14,st:0,state:0,pulse:0,fired:0};let bubbles=[],parts=[],rips=[];
 function resize(){W=stage.clientWidth;H=stage.clientHeight;if(!W||!H)return;DPR=Math.min(devicePixelRatio||1,2);for(const k of[A,C]){k.width=Math.round(W*DPR);k.height=Math.round(H*DPR)}a.setTransform(DPR,0,0,DPR,0,0);c.setTransform(DPR,0,0,DPR,0,0);cy=H*.62;AMP=H*.23;U1=Math.max(.6,Math.min(1.1,H/700));rMax=Math.max(40,Math.min(80,Math.min(W*.15,H*.13)));col.x=W/2;col.y=H*(W<560?.28:.2)}
 new ResizeObserver(resize).observe(stage);
@@ -806,18 +808,20 @@ else{pt-=dt;if(pt<=0){if(phase==='speak'){syl--;if(syl<=0){phase='pause';pt=rand
 env+=(tgt-env)*Math.min(1,dt*(tgt>env?24:10))}
 function push(){speech(1/SR);const id=n%N,e=Math.max(env*S.gain,.012);up[id]=e*rand(.9,1.05);dn[id]=e;fl[id]=0;n++}
 const E={utter(w){if(!S.run)return;if(S.mic)F.filler({word:w,confidence:rand(.84,.98),latencyMs:20,durMs:450,src:'Simulated'});else q.push(w)},resize,clear:clearBuf,
-sync(st){S.run=st.live.running||(!st.simulation&&st.connected);S.thr=st.simulation?st.threshold:5;S.gain=Math.max(.3,st.intensity/66);S.hapticOn=st.haptic;S.demo=st.simulation;S.esp=st.connected&&!st.simulation;
+sync(st){S.run=st.live.running||(!st.simulation&&st.connected);S.thr=st.simulation?st.threshold:POP_AT;S.gain=Math.max(.3,st.intensity/66);S.hapticOn=st.haptic;S.demo=st.simulation;S.esp=st.connected&&!st.simulation;
 if(S.run&&S.preview){clearBuf();S.preview=false}if(!S.run&&!st.live.elapsed&&S.preview){clearBuf();S.preview=false}}};
 function clearBuf(){n=0;up.fill(0);dn.fill(0);fl.fill(0);bubbles=[];parts=[];rips=[];q=[];fil=null;env=0;acc=0;Object.assign(col,{count:0,r:14,st:0,state:0,fired:0})}
 function layout(){const count=9,pad=Math.max(14,W*.04),w=Math.min(96,(W-pad*2)/(count+(count-1)*.19)),gap=w*.19;return{w,gap,x0:(W-w*count-gap*(count-1))/2,count}}
-const F={filler(ev){if(!S.run)return;if(reducedMotion.matches){onFiller({word:ev.word,confidence:ev.confidence});return}const k=Math.max(2,Math.round(ev.durMs/1000*SR)),ids=[];for(let i=0;i<k;i++){const j=n-k+i;if(j<0)continue;fl[j%N]=1;ids.push(j%N)}
+const F={filler(ev){if(!S.run||!state.live.running)return;if(reducedMotion.matches){onFiller({word:ev.word,confidence:ev.confidence});if(++col.count>=S.thr){F.haptic();boardPopBuzz()}return}const k=Math.max(2,Math.round(ev.durMs/1000*SR)),ids=[];for(let i=0;i<k;i++){const j=n-k+i;if(j<0)continue;fl[j%N]=1;ids.push(j%N)}
 setTimeout(()=>{for(const id of ids){up[id]*=.45}},380);const L=layout(),x=L.x0+(L.count-1)*(L.w+L.gap)+L.w/2,y=cy-(hs[L.count-1]||.8)*AMP;
 bubbles.push({x,y,vx:-SPEED*.9,vy:-30,r:25.5*U1,n:1,age:0,ph:rand(0,6),w:[ev.word],tr:[]});onFiller({word:ev.word,confidence:ev.confidence})},haptic(){pop()}};
+function boardPopBuzz(){if(S.esp)fetch('/cmd?c=v',{method:'POST'}).catch(()=>{})}
 function pop(){const o=col;if(reducedMotion.matches){o.count=0;o.state=0;o.st=0;o.fired=0;onPop();return}for(let i=0;i<150;i++){const g=rand(0,6.283),sp=rand(80,520);parts.push({x:o.x+Math.cos(g)*o.r*rand(0,.8),y:o.y+Math.sin(g)*o.r*rand(0,.8),vx:Math.cos(g)*sp,vy:Math.sin(g)*sp-40,l:1,h:rand(245,335),s:rand(1.5,4.5)})}
 rips.push({x:o.x,y:o.y,t:0});for(const b of bubbles){const dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1;b.vx+=dx/d*240;b.vy+=dy/d*240}
 o.count=0;o.state=0;o.st=0;o.fired=0;o.r*=.35;onPop();try{S.hapticOn&&navigator.vibrate&&navigator.vibrate(70)}catch{}}
 function step(dt){if(S.run){acc+=dt*SR;let g=0;while(acc>=1&&g++<6){acc--;push()}
 if(S.demo&&!S.mic){demoT-=dt;if(demoT<=0&&!fil&&!q.length){E.utter(['um','uh','er','um','like'][Math.random()*5|0]);demoT=rand(1.4,3.2)}}}
+if(!state.live.running)return;
 const t=performance.now()/1000;
 for(let i=bubbles.length-1;i>=0;i--){const p=bubbles[i];p.age+=dt;const dx=col.x-p.x,dy=col.y-p.y,d=Math.hypot(dx,dy)||1,f=p.age>.6?230:0;
 p.vx+=dx/d*f*dt+Math.sin(t*1.7+p.ph)*20*dt;p.vy+=(dy/d*f-40)*dt;const k=Math.exp(-1.6*dt);p.vx*=k;p.vy*=k;p.x=Math.max(p.r,Math.min(W-p.r,p.x+p.vx*dt));p.y+=p.vy*dt;p.tr.push([p.x,p.y]);if(p.tr.length>16)p.tr.shift();
@@ -827,7 +831,7 @@ if(e<(p.r+o.r)*.55){o.x=(o.x*o.n+p.x*p.n)/(o.n+p.n);o.y=(o.y*o.n+p.y*p.n)/(o.n+p
 if(e<260){const m=150*(1-e/260);p.vx+=ex/e*m*dt;p.vy+=ey/e*m*dt;o.vx-=ex/e*m*dt;o.vy-=ey/e*m*dt}}}
 const rt=rMax*.9+rMax*.18*Math.min(1.15,Math.sqrt(col.count/S.thr));col.r+=(rt-col.r)*Math.min(1,dt*4);col.pulse=Math.max(0,col.pulse-dt*2.2);
 if(col.state===0&&col.count>=S.thr){col.state=1;col.st=0;col.fired=0}
-if(col.state===1){col.st=Math.min(1,col.st+dt/.85);if(col.st>=1&&!col.fired){col.fired=1;F.haptic()}}
+if(col.state===1){col.st=Math.min(1,col.st+dt/.85);if(col.st>=1&&!col.fired){const pending=col.count-S.thr;col.fired=1;F.haptic();boardPopBuzz();col.count=pending}}
 for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.985;p.vy=p.vy*.985+60*dt;p.l-=dt/1.5}parts=parts.filter(p=>p.l>0);for(const r of rips)r.t+=dt;rips=rips.filter(r=>r.t<1.7)}
 const css=getComputedStyle(document.documentElement),LIGHT_TOKENS={l1:[185,201,247],l2:[164,228,229],p2:[112,210,213],p3:[148,170,238],p1:[25,25,25],bg4:[255,255,255]},tok=k=>LIGHT_TOKENS[k]||[23,23,23];
 const L1=tok('l1'),L2=tok('l2'),P2=tok('p2'),P3=tok('p3'),P1=tok('p1'),BG4=tok('bg4'),WH=[255,255,255];
@@ -857,7 +861,9 @@ for(const r of rips){c.lineWidth=3;c.strokeStyle=cl(P3,(1-r.t/1.7)*.35);c.beginP
 for(const p of parts){c.fillStyle=cl(p.h>290?P3:P2,p.l);c.beginPath();c.arc(p.x,p.y,p.s*p.l+.5,0,7);c.fill()}}
 let last=performance.now(),drawPending=true;
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
-function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(W&&state.route==='live'&&!stage.classList.contains('is-offline')&&!document.hidden){if(!reducedMotion.matches){step(dt);draw(now/1000)}else if(drawPending){step(0);draw(0);drawPending=false}}if(reducedMotion.matches)setTimeout(()=>requestAnimationFrame(frame),250);else requestAnimationFrame(frame)}
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(W&&!stage.classList.contains('is-offline')&&!document.hidden){if(!reducedMotion.matches){step(dt);if(state.route==='live')draw(now/1000)}else if(drawPending){step(0);draw(0);drawPending=false}}if(reducedMotion.matches)setTimeout(()=>requestAnimationFrame(frame),250);else requestAnimationFrame(frame)}
+// shortcut: Chrome throttles hidden-tab timers to 1/s (1/min after 5 min hidden), so a hidden pop can land late; keep the tab visible for exact timing.
+setInterval(()=>{if(!document.hidden||!W||stage.classList.contains('is-offline')||reducedMotion.matches)return;const now=performance.now();let t=Math.min(5,(now-last)/1000);last=now;while(t>0){step(Math.min(.05,t));t-=.05}},250);
 $('#swMic').onchange=async e=>{if(!e.target.checked){S.mic=false;micStream&&micStream.getTracks().forEach(t=>t.stop());return}
 try{micStream=await navigator.mediaDevices.getUserMedia({audio:true});const ac=new AudioContext();micAn=ac.createAnalyser();micAn.fftSize=1024;ac.createMediaStreamSource(micStream).connect(micAn);micBuf=new Uint8Array(micAn.fftSize);
 micLevel=()=>{micAn.getByteTimeDomainData(micBuf);let s=0;for(const v of micBuf){const x=(v-128)/128;s+=x*x}return Math.min(1,Math.sqrt(s/micBuf.length)*5)};S.mic=true;toast('The microphone moves the waveform only. It never detects fillers.')}
@@ -924,6 +930,8 @@ if(cwBtn) cwBtn.onclick = async () => {
   if(word.length < 2){ toast('Type a word (at least 2 letters).'); return; }
   if(!state.connected){ toast('Connect the ESP32 over USB first.'); return; }
   cwEnrolling = true;
+  slCandidates.length = 0;
+  slRenderCandidates();
   cwMessage = `Starting enrollment for "${word}"...`;
   const cancelBtn = $('#cwCancelBtn'); if(cancelBtn) cancelBtn.hidden = false;
   const st = $('#cwStep'); if(st) st.textContent = cwMessage;
@@ -1123,13 +1131,15 @@ liveEvents.onmessage = event => {
     const cues=Number.isFinite(d.haptic_cues)?` · ${d.haptic_cues} pulses`:'';
     hEl.textContent=d.obs?`${mode} (muted in observe)${cues}`:`${mode}${cues}`;
   }
-  if(d.custom_filler && typeof d.custom_filler === 'string' && d.custom_filler.length > 0){
+  // Enrollment deliberately captures voiced negative speech; don't present those windows as
+  // correction candidates while the user is training a personal word.
+  if(!cwEnrolling && d.custom_filler && typeof d.custom_filler === 'string' && d.custom_filler.length > 0){
     const cid = Math.floor(Date.now() % 100000);
     slCandidates.unshift({id:cid, t_ms:d.t_ms||0, label:d.custom_filler, filler:true, customSlot:Number.isFinite(d.custom_slot)?d.custom_slot:0, corrected:null});
     if(slCandidates.length > 24) slCandidates.pop();
     slRenderCandidates();
     F.filler({word:d.custom_filler, confidence:Number.isFinite(d.custom_conf)?d.custom_conf:0.85, durMs:450, src:'ESP32'});
-  }else if(Number.isFinite(d.event_id) && d.event_id > 0){
+  }else if(!cwEnrolling && Number.isFinite(d.event_id) && d.event_id > 0){
     slCandidates.unshift({id:d.event_id, t_ms:d.t_ms||0, label:d.label, filler:Boolean(d.filler_event), customSlot:-1, corrected:null});
     if(slCandidates.length > 24) slCandidates.pop();
     slRenderCandidates();
