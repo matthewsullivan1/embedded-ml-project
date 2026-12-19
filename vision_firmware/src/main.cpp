@@ -4,6 +4,7 @@
 #include <esp_system.h>
 #include <img_converters.h>
 #include <mbedtls/base64.h>
+#include "PostureAlert.h"
 #include "VisionModel.h"
 
 namespace {
@@ -18,6 +19,19 @@ bool captureRequested = false;
 bool streamVideo = true;
 uint8_t gray96[VisionModel::kSize * VisionModel::kSize];
 uint8_t* b64Buf = nullptr;
+
+// XIAO ESP32-S3 user LED, active-low.
+constexpr int kLedPin = 21;
+PostureAlert postureAlert;
+
+// Own task so the blink stays steady while a frame is captured/encoded/streamed.
+// shortcut: PostureAlert fields are shared without a lock; a torn read can only skew one blink.
+void postureLightTask(void*) {
+    for (;;) {
+        digitalWrite(kLedPin, postureAlert.ledOn(millis()) ? LOW : HIGH);
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
 
 inline uint8_t rgb565ToGray(const uint8_t* px) {
     const uint16_t v = (static_cast<uint16_t>(px[0]) << 8) | px[1];
@@ -104,6 +118,9 @@ void setup() {
     b64Buf = static_cast<uint8_t*>(heap_caps_malloc(kBase64Cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     cameraReady = startCamera();
     VisionModel::begin();
+    pinMode(kLedPin, OUTPUT);
+    digitalWrite(kLedPin, HIGH);
+    xTaskCreate(postureLightTask, "posture_led", 2048, nullptr, 1, nullptr);
 }
 
 void loop() {
@@ -111,6 +128,8 @@ void loop() {
         int ch = Serial.read();
         if (ch == 'j') captureRequested = true;
         else if (ch == 'v') streamVideo = !streamVideo;
+        else if (ch == 'p') postureAlert.update(true, millis());   // posture off: keep blinking
+        else if (ch == 'q') postureAlert.update(false, millis());  // posture fixed: stop
     }
     if (!captureRequested && millis() - lastFrame < 140) { delay(2); return; }
     lastFrame = millis();

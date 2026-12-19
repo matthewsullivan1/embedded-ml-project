@@ -16,6 +16,7 @@ namespace {
     constexpr uint8_t REG_LIBRARY  = 0x03;
     constexpr uint8_t REG_WAVESEQ1 = 0x04;
     constexpr uint8_t REG_WAVESEQ2 = 0x05;
+    constexpr uint8_t REG_WAVESEQ3 = 0x06;
     constexpr uint8_t REG_GO       = 0x0C;
     constexpr uint8_t REG_OD_CLAMP = 0x17;
     constexpr uint8_t REG_FEEDBACK = 0x1A;
@@ -26,6 +27,7 @@ namespace {
     // link contains a list of various different effect IDs
     constexpr uint8_t EFFECT_SINGLE = 1;
     constexpr uint8_t EFFECT_DOUBLE = 10;
+    constexpr uint8_t EFFECT_POP = 14;  // "Strong Buzz - 100%", played twice back to back
 
     // ERM open-loop voltage conversion
     constexpr uint32_t CLAMP_VALUE = HapticConfig::MOTOR_RATED_MV * 1000UL / 21590UL;
@@ -157,6 +159,10 @@ bool HapticFeedback::playEffect(HapticEffect effect) {
             waveform = EFFECT_DOUBLE;
             break;
 
+        case HapticEffect::PopBuzz:
+            waveform = EFFECT_POP;
+            break;
+
         default:
             return false;
     }
@@ -179,8 +185,10 @@ bool HapticFeedback::playEffect(HapticEffect effect) {
             return false;
         }
 
-        // Terminate waveform sequence
-        if (!writeRegister(REG_WAVESEQ2, 0x00)) {
+        // Pop repeats the strong buzz once (longest, strongest cue); others end after one waveform
+        const bool pop = effect == HapticEffect::PopBuzz;
+        if (!writeRegister(REG_WAVESEQ2, pop ? waveform : 0x00) ||
+            !writeRegister(REG_WAVESEQ3, 0x00)) {
             return false;
         }
 
@@ -211,6 +219,12 @@ void HapticFeedback::update() {
 
             case HapticEffect::SinglePulse:
                 if (elapsed >= PULSE_MS) {
+                    stop();
+                }
+                break;
+
+            case HapticEffect::PopBuzz:
+                if (elapsed >= HapticConfig::POP_MS) {
                     stop();
                 }
                 break;

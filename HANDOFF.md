@@ -1,10 +1,50 @@
 # EECS 635 Adaptive Speech Feedback System: Project Handoff
 
-> Audio-visual extension: current work is on `codex/audio-visual-coach`.
-> See [AUDIO_VISUAL_PLAN.md](AUDIO_VISUAL_PLAN.md) for the current checkpoint and
-> [camera runbook](vision_firmware/README.md) for collection/training commands.
-> The speech-only snapshot below is historical; its branch hashes and device port
-> should not be used to identify the new camera board.
+## December 9, 2026 checkpoint (current)
+
+**Branch:** `feature/look-down-posture` @ `0f845e16` · **PR #12 (draft)** → `main` · `main` untouched at `b5727b02` (PR #11 UI merge). Nothing merged, nothing flashed today.
+
+**Scope of PR #12** (6 commits, 14 files, +618 / −49):
+- camera-board posture light (`p`/`q`) and speech-board LED blink while posture is off
+- combined speech + body session score (`CoachScore.h`, board telemetry, laptop posture relay, score shown only after End)
+- dashboard: prompt in top bar, equal compact cards, score beside pace, `AGENTS.md` and task state
+- **Dec 9 fixes:** the calibration gate no longer rejects turned or tilted shoulders, so an angled speaker can set an upright reference; the skeleton overlay now draws on the frame MoveNet actually analyzed (`pose_frame_seq`), so the shoulder dots stay on the shoulders.
+
+**Verification (Dec 9):** 66 Python tests pass (`test_pose_analyzer`, `test_live_dashboard`, `test_coach_fusion`, `test_vision_transport`). Live dashboard run at `:8901` with both boards: mic fillers counted, session start/stop, upright reference set, and `slouching: true` with board `posture_alert: true` while speaking and slouched. New tests: `test_stable_angled_speaker_can_set_reference_and_detect_head_drop`, `test_skeleton_uses_the_frame_that_was_analyzed`.
+
+**Hardware state:** speech board `1C:DB:D4:74:49:C8` (`/dev/cu.usbmodem101`) runs the session-control/score image (`session_control: 1`, score fields present). Camera board `E0:72:A1:FB:57:5C` (`/dev/cu.usbmodem1101`) streams video and accepts `p` / `q` for the amber posture light, but reports `model_missing` — no vision model is flashed (`vision_firmware/include/vision_model_data.h` does not exist).
+
+**Two gotchas found Dec 9:**
+1. Fillers look dead when the board is in silent observation mode — step packets carry `obs: true` and the counters are muted. Toggle with `POST /cmd?c=o` (query parameter, not a JSON body).
+2. Sessions are lease-based: the dashboard tab heartbeats every 2 s and a session without a heartbeat auto-pauses after ~5 s. Automation must post `{"action": "start" | "heartbeat" | "end", "owner": "<id>"}` to `/session` with `Origin: http://127.0.0.1:8901`.
+
+**Not done / next:**
+- **Posture decisions now come only from our camera CNN** (Mari, Dec 9). MoveNet only feeds the dashboard skeleton lines (cards/colors still MoveNet — pending). `looking_down` = slouching; `turned_away` = bad; `front_facing`/`arms_crossed` = good; unknown/low-confidence/no model → posture unknown, body score `—`. Uneven-shoulder and gesture cues removed. Camera firmware loads a 4-class or 5-class model. **Teammates merging a 4-class model: keep the 5 labels, `kMaxClasses`, and CNN-only `coach_fusion.py`; retrain/export with `rgb565240-gray96-v1` to get `looking_down`.**
+- Camera-board 5-class CNN with `looking_down` is **not deployed**. The pilot at `ml/artifacts/vision_standing_pilot_1` scored 60/130 on Mari's validation set, 0/80 on the volunteer2 holdout, and never exceeded the 0.8 confidence gate — it does not generalize to a new person. Retraining needs multi-person, close-framed, torso-and-up data; volunteer3's batch was discarded as too distant.
+- Amber light end to end (speak + slouch → visible flash) still needs human confirmation; the relay was verified in telemetry only.
+- Dashboard server and session were stopped at end of day; port `8901` is free.
+
+**Uncommitted working tree:** 70 entries (55 untracked datasets/scripts, 15 modified). **Never stage or build with** `firmware/include/ModelRunner.h`, `firmware/include/model_data.h`, or untracked `ml/datasets/*` and `ml/scripts/*` — unrelated in-flight work. `ml/artifacts/*` and `vision_firmware/include/vision_model_data.h` are gitignored.
+
+**Run it:**
+```bash
+ml/.venv-accent/bin/python ml/scripts/live_dashboard.py \
+  --port /dev/cu.usbmodem101 --vision-port /dev/cu.usbmodem1101 --http-port 8901
+python3 scripts/check_project.py
+```
+
+See [tasks/todo.md](tasks/todo.md) for the task sequence.
+
+## Historical checkpoint (Dec 7–8, 2026): session score + posture light
+
+Superseded by the December 9 checkpoint above; kept for history.
+
+- Local branch `feature/session-score`, stacked on `feature/posture-light` and `main`. **Nothing pushed; only the speech board was flashed after approval.** `main` is unchanged.
+- UI commit `038aa923` places the speaking prompt beside Practice, removes the greeting, and uses compact equal-width Detected patterns / Pace & score cards. Dashboard score labels expect `snapshot.score`.
+- Uncommitted on-board scoring work: `firmware/include/CoachScore.h`, `firmware/test/test_coach_score.cpp`, `firmware/src/main.cpp`; laptop relay in `ml/scripts/coach_fusion.py`, `ml/scripts/live_dashboard.py`, tests, and `scripts/check_project.py`. Speech board computes 50/50 combined score from time-weighted fluency and fresh good-position percentage while speaking; 3 s minimum per metric, -1 sentinel before ready, final on End, pause holds, next session resets. Laptop sends posture state 0/1/2 to speech board every 0.5 s or on change. Speech board returns score fields and `posture_alert`; laptop relays the alert to camera board's existing `p`/`q` light. Observe mode no longer suppresses the posture light, but a running session and speech still gate it.
+- Verification: 63 targeted Python tests and C++ scorer host test passed; isolated clean-worktree PlatformIO speech build passed. After explicit approval, the isolated speech image was flashed to USB ID `1C:DB:D4:74:49:C8` (`/dev/cu.usbmodem101`); esptool verified its hash. Dashboard restarted at `http://127.0.0.1:8901/`, live `step` telemetry now includes `score`, `score_final`, and `posture_alert`; Start→End round-trip gave `score_final:true` with `-1` scores on an empty session. Browser checks with synthetic final telemetry show the score only after End. **Not yet verified:** real speaker combined score and slouch-and-speak camera LED end to end. Built-in camera LED is amber, not red.
+- **Isolation:** `firmware/include/ModelRunner.h` and `firmware/include/model_data.h` are unrelated uncommitted model changes; many untracked datasets/scripts are unrelated. Never stage them or use them in a firmware build/flash. The speech image was built in a detached clean worktree with only `main.cpp` and `CoachScore.h` copied from this working tree; the running dashboard serves the current uncommitted Python/HTML.
+- See [tasks/todo.md](tasks/todo.md) for the current task sequence. The rest of this document is a historical speech-only snapshot.
 
 **Date:** December 7, 2026
 **Branch:** `feature/rijul-self-learning` (HEAD at `ea23160`, branched off `a5052f0`, merged `origin/dashboard` at `60c9d4c`)

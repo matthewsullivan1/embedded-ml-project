@@ -23,6 +23,9 @@ class FakeReader:
     def send_custom_word(self, value):
         self.commands.append(value)
 
+    def send_posture_alert(self, on):
+        self.commands.append(("posture", on))
+
     def close(self):
         pass
 
@@ -45,7 +48,7 @@ def test_commands_always_target_audio():
             hub.close()
 
 
-def test_combined_cue_sends_double_pulse_only_to_audio_board():
+def test_vision_cue_updates_posture_without_vibration():
     import time
 
     with patch("live_dashboard.SerialHub", FakeReader):
@@ -71,14 +74,32 @@ def test_combined_cue_sends_double_pulse_only_to_audio_board():
                     preprocessing="rgb565240-gray96-v1", model_preprocessing="rgb565240-gray96-v1",
                 ))
             hub.tick_once()
-            assert hub.audio.commands.count("j") == 1
+            assert "j" not in hub.audio.commands
             assert hub.vision.commands == []
             assert hub.session_action("pause", "test-client")[0]
             hub.send_command("j")
             hub.tick_once()
-            assert hub.audio.commands.count("j") == 1
+            assert "j" not in hub.audio.commands
             assert not hub.engine.session_active
-            assert {"coach_session": 0} in hub.audio.commands
+            assert {"coach_session": 0, "coach_end": 0} in hub.audio.commands
+        finally:
+            hub.close()
+
+
+def test_bubble_pop_buzz_reaches_audio_only_during_live_coaching():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        try:
+            hub.send_command("v")
+            assert "v" not in hub.audio.commands          # no session: no buzz
+            hub._audio_packet(dict(type="step", label="speech", probs=[0, 1, 0, 0],
+                                   profile="user1", obs=False, session_control=1))
+            assert hub.session_action("start", "test-client")[0]
+            hub.send_command("v")
+            assert hub.audio.commands.count("v") == 1
+            assert hub.vision.commands == []
         finally:
             hub.close()
 
@@ -134,5 +155,64 @@ def test_expired_browser_heartbeat_mutes_and_profile_change_resets_pose():
             hub.pose._baseline_neck_ratio = .6
             hub._audio_packet({**packet, "profile": "two"})
             assert not hub.pose.snapshot()["calibrated"]
+        finally:
+            hub.close()
+
+
+def test_posture_light_follows_camera_cnn_on_camera_board():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        clock_val = [0.0]
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        hub.engine.clock = lambda: clock_val[0]
+        speech = dict(type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
+                      profile="user1", obs=False, session_control=1)
+        def cnn(seq, state):
+            return dict(type="vision", schema=1, boot_id="boot1", seq=seq, capture_ms=seq,
+                        capture_age_ms=0, inference_ms=50, status="ready", state=state,
+                        confidence=0.95, preprocessing="rgb565240-gray96-v1",
+                        model_preprocessing="rgb565240-gray96-v1")
+        try:
+            hub._audio_packet(speech)
+            assert hub.session_action("start", "test-client")[0]
+            for seq, at in enumerate((0.0, 1.2), start=1):
+                clock_val[0] = at
+                hub._audio_packet(speech)
+                hub.engine.ingest_vision(cnn(seq, "looking_down"))
+                hub.tick_once()
+            assert {"posture": 2} in hub.audio.commands
+            hub._audio_packet({**speech, "posture_alert": True})
+            hub.tick_once()
+            assert hub.vision.commands[-1] == ("posture", True)
+            clock_val[0] = 1.3
+            hub.engine.ingest_vision(cnn(3, "front_facing"))
+            hub.tick_once()
+            assert hub.audio.commands[-1] == {"posture": 1}
+            hub._audio_packet({**speech, "posture_alert": False})
+            hub.tick_once()
+            assert hub.vision.commands[-1] == ("posture", False)
+        finally:
+            hub.close()
+
+
+def test_end_session_freezes_final_score_but_pause_does_not():
+    with patch("live_dashboard.SerialHub", FakeReader):
+        hub = CoachHub("audio", "vision")
+        hub.stop.set()
+        hub.thread.join(timeout=1)
+        try:
+            hub._audio_packet(dict(type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
+                                   profile="user1", obs=False, session_control=1, fluency=70.0))
+            assert hub.session_action("start", "test-client")[0]
+            assert hub.session_action("pause", "test-client")[0]
+            assert hub.engine.snapshot()["score"]["final"] is False
+            assert hub.session_action("start", "test-client")[0]
+            assert hub.session_action("end", "test-client")[0]
+            assert {"coach_session": 0, "coach_end": 1} in hub.audio.commands
+            hub._audio_packet(dict(type="step", label="speech", probs=[0.01, 0.97, 0.01, 0.01],
+                                   profile="user1", obs=False, score=85, score_speech=80,
+                                   score_body=90, score_final=True))
+            assert hub.engine.snapshot()["score"]["final"] is True
         finally:
             hub.close()

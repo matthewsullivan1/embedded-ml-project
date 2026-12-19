@@ -10,7 +10,7 @@ import time
 import serial
 from PIL import Image
 
-LABELS = ("front_facing", "arms_crossed", "turned_away", "unknown")
+LABELS = ("front_facing", "arms_crossed", "turned_away", "unknown", "looking_down")
 
 
 def read_preprocessing(port):

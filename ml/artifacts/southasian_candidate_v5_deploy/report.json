@@ -1,0 +1,88 @@
+{
+  "candidate": "v5 + verified fine-tune, int8 export (100-sample balanced calibration)",
+  "input": "float32 (1,50,13,1)",
+  "outputs": [
+    "probs(1,4)",
+    "embedding(1,64)"
+  ],
+  "pre_filler_head": false,
+  "tflite_bytes": 119768,
+  "shipped_bytes": 87184,
+  "val_int8": {
+    "accuracy": 0.9026798307475318,
+    "uh_recall": 0.7592592592592593,
+    "um_recall": 0.47619047619047616,
+    "speech_false_filler": 11,
+    "confusion": [
+      [
+        61,
+        4,
+        0,
+        0
+      ],
+      [
+        4,
+        446,
+        10,
+        1
+      ],
+      [
+        2,
+        36,
+        123,
+        1
+      ],
+      [
+        0,
+        5,
+        6,
+        10
+      ]
+    ]
+  },
+  "test_int8_exploratory": {
+    "accuracy": 0.908695652173913,
+    "uh_recall": 0.7748344370860927,
+    "um_recall": 0.6190476190476191,
+    "speech_false_filler": 12,
+    "confusion": [
+      [
+        58,
+        3,
+        0,
+        0
+      ],
+      [
+        6,
+        439,
+        12,
+        0
+      ],
+      [
+        1,
+        32,
+        117,
+        1
+      ],
+      [
+        0,
+        5,
+        3,
+        13
+      ]
+    ]
+  },
+  "human_decided_16_int8": 0.375,
+  "baselines": {
+    "main_shipped_val": 0.8504936530324401,
+    "v5_val": 0.8984485190409027,
+    "v5_verified_float_val": 0.9026798307475318
+  },
+  "quant_config_note": "calibration size picked on val among 100/200/400/800; 100 won",
+  "caveats": [
+    "Validation labels mostly ASR-derived.",
+    "Test split previously examined; score is exploratory.",
+    "No pre_filler head means firmware early-warning output is missing.",
+    "Not flashed; tensor arena and flash budget must be re-measured."
+  ]
+}

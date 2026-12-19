@@ -1,26 +1,26 @@
 {
-  "version": "coach-models-v1-native-gray96",
-  "vision_preprocessing": "native-gray96-v1",
+  "version": "coach-models-v2-fixed-five",
+  "vision_preprocessing": "rgb565240-gray96-v1",
   "current_camera_preprocessing": "rgb565240-gray96-v1",
   "current_camera_accuracy_verified": false,
   "files": [
     {
-      "path": "ml/artifacts/vision/vision.tflite",
+      "path": "ml/artifacts/vision_atique_fixed_v2/vision.tflite",
       "role": "camera_model",
-      "bytes": 66040,
-      "sha256": "8a080bcd0f2b487676345788d59bdd68b8189f8b293fdf90bdb8405d1186baf1"
+      "bytes": 66080,
+      "sha256": "767be3bc6cee76e9140da8a7fa99d08d0dffb91b7bdb6132710153ba1dadae75"
     },
     {
-      "path": "ml/artifacts/vision/report.json",
+      "path": "ml/artifacts/vision_atique_fixed_v2/report.json",
       "role": "training_report",
-      "bytes": 4189,
-      "sha256": "5d08cdd66354d8081cfd654e56c56c891a965ed2cb4036290fb87e0bf647664e"
+      "bytes": 8291,
+      "sha256": "2b4ec33ee2e31a78ab2301db3d4c73c679c03b17e508cfc277470a9331ef7a51"
     },
     {
       "path": "vision_firmware/include/vision_model_data.h",
       "role": "camera_header",
-      "bytes": 396469,
-      "sha256": "48d7f425dbf6e710c49541a2cd44602803a20895e2b4592c66cf99cfd1a1ff6a"
+      "bytes": 396726,
+      "sha256": "0e74d6364fe6181d88239b643a9c026d863f69509d0a653383196b8dbd5aa9db"
     },
     {
       "path": "ml/artifacts/movenet_thunder_fp16.tflite",

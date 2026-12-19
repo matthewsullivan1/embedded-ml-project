@@ -8,6 +8,7 @@
 #include "AudioConfig.h"
 #include "CoachingEngine.h"
 #include "CoachingGate.h"
+#include "CoachScore.h"
 #include "CorrectionHistory.h"
 #include "CustomFillerDetector.h"
 #include "FeatureExtractor.h"
@@ -77,13 +78,15 @@ volatile float g_noiseFloor = 0.0f;
 static CoachSnapshot g_lastSnap{};
 static bool g_hasSnap = false;
 static const char* g_activeProfile = "user1";
-// Start in silent observation mode so automatic predictor learning is not confounded by cues
-static bool g_observationMode = true;
+// Boot into live coaching so the bubble-pop buzz works without a manual toggle; observe ('o') still mutes cues
+static bool g_observationMode = false;  // cues still need a dashboard session lease (CoachingGate)
 static uint32_t g_nextFillerEventId = 1;
 static uint32_t g_lastSpeechSampleMs = 0;
+static uint32_t g_lastScoreSampleMs = 0;
 static uint32_t g_hapticCues = 0;
 static uint32_t g_lastHapticMs = 0;
 static CoachingGate g_coachingGate;
+static CoachScore g_coachScore;  // Session score + posture-light decision (posture state from the laptop).
 
 static bool coachingAllowed() {
     return g_coachingGate.allows(millis(), g_observationMode);
@@ -94,8 +97,9 @@ static const char* hapticModeName() {
     return HapticConfig::USE_LED_STUB ? "led" : "drv2605l";
 }
 
-static bool triggerHapticCue(HapticEffect effect, bool recordIntervention) {
-    if (!coachingAllowed() || millis() - g_lastHapticMs < kHapticCooldownMs) return false;
+static bool triggerHapticCue(HapticEffect effect, bool recordIntervention, bool force = false) {
+    if (!coachingAllowed() || (!force && millis() - g_lastHapticMs < kHapticCooldownMs)) return false;
+    if (force) haptic.stop();  // the bubble pop must land even over a running pulse
     if (!haptic.playEffect(effect)) {
         return false;
     }
@@ -260,6 +264,9 @@ static void switchSpeakerProfile(const char* profileId) {
     personalPredictor.loadProfile(profileId, modelRunner.modelFingerprint());
     customFiller.switchProfile(profileId);
     speechCoach.reset();
+    g_coachScore.clear();
+    g_lastScoreSampleMs = 0;
+    g_hasSnap = false;
     g_lastSpeechSampleMs = 0;
     g_hapticCues = 0;
     g_lastHapticMs = 0;
@@ -330,6 +337,8 @@ static void dispatchCommand(char cmd) {
         triggerHapticCue(HapticEffect::SinglePulse, true);
     } else if (cmd == 'j' || cmd == 'J') {
         triggerHapticCue(HapticEffect::DoublePulse, true);
+    } else if (cmd == 'v' || cmd == 'V') {
+        triggerHapticCue(HapticEffect::PopBuzz, true, true);  // dashboard bubble pop (3 fillers)
     } else if ((cmd == 's' || cmd == 'S') && g_hasSnap) {
         speechCoach.printReport(g_lastSnap);
         const OutcomeStats& os = outcomeMatcher.stats();
@@ -364,12 +373,19 @@ static void handleSerialLine(const char* line) {
 
     // JSON commands: correction OR custom filler word actions
     if (line[0] == '{') {
+        uint32_t posture = 0;
+        if (parseJsonUintField(line, "posture", posture)) {
+            if (posture <= 2) g_coachScore.setPosture(static_cast<CoachScore::Posture>(posture), millis());
+            return;
+        }
         uint32_t sessionActive = 0;
         if (parseJsonUintField(line, "coach_session", sessionActive)) {
             if (sessionActive <= 1) {
                 g_coachingGate.updateSession(sessionActive == 1, millis());
                 if (!coachingAllowed()) haptic.stop();
             }
+            uint32_t ended = 0;
+            if (parseJsonUintField(line, "coach_end", ended) && ended == 1) g_coachScore.end();
             return;
         }
         char cwAction[16] = {};
@@ -503,6 +519,9 @@ static void inferenceTask(void* /*param*/) {
 
         haptic.update();
         if (!coachingAllowed() && haptic.isPlaying()) haptic.stop();
+        g_coachScore.tick(millis(), g_coachingGate.managed() && g_coachingGate.sessionActive(millis()),
+                          g_hasSnap && millis() - g_lastScoreSampleMs <= 1000 && g_lastSnap.labelIdx != 0,
+                          g_lastSnap.fluencyScore);
 
         handleSerialCommands();
         wifiDashboard.handleClient();
@@ -553,9 +572,11 @@ static void inferenceTask(void* /*param*/) {
                                                : rawPreFiller;
 
                 // Scan enrolled custom filler words (e.g. "ani", "matlab") on ALL voiced
-                // windows BEFORE SpeechCoach so custom fillers override false CNN uh/um hits.
+                // windows BEFORE SpeechCoach so custom fillers override false CNN uh/um hits
+                // (only when the CNN leans speech, so a real um is never relabelled as the custom word).
                 const bool voicedWindow = (finalProbs[0] < 0.45f);
-                const CustomDetectResult cw = customFiller.detect(inferenceInput, voicedWindow);
+                CustomDetectResult cw = customFiller.detect(inferenceInput, voicedWindow);
+                if (cw.detected && !SpeechCoach::customOverridesCnn(finalProbs)) cw.detected = false;
 
                 g_lastSnap = speechCoach.update(
                     inferenceInput,
@@ -567,6 +588,7 @@ static void inferenceTask(void* /*param*/) {
                     cw.detected
                 );
                 g_hasSnap = true;
+                g_lastScoreSampleMs = millis();
 
                 // Record candidate events for post-session user correction
                 uint32_t recordedEventId = 0;
@@ -657,11 +679,6 @@ static void inferenceTask(void* /*param*/) {
                         }
                     }
                 }
-                if (coachingAllowed() && (nowMs - g_lastHapticMs >= kHapticCooldownMs)) {
-                    if (g_lastSnap.newFillerEvent || cw.detected || g_lastSnap.earlyWarning) {
-                        triggerHapticCue(HapticEffect::SinglePulse, true);
-                    }
-                }
                 if (!coachingAllowed() || nowMs > lastTipUntilMs) {
                     activePaceTip = "OK";
                 }
@@ -741,6 +758,7 @@ static void inferenceTask(void* /*param*/) {
                         "\"express\":%.1f,\"fpm\":%.1f,\"uh\":%u,\"um\":%u,\"pauses\":%u,"
                         "\"warns\":%u,\"pred_upd\":%lu,\"corr\":%lu,\"style\":\"%s\","
                         "\"haptic_ready\":%s,\"haptic_mode\":\"%s\",\"haptic_cues\":%lu,"
+                        "\"score\":%d,\"score_speech\":%d,\"score_body\":%d,\"score_final\":%s,\"posture_alert\":%s,"
                         "\"session_control\":1,\"session_active\":%s}\n",
                         static_cast<unsigned long>(audioEndMs),
                         static_cast<unsigned long>(totalInferenceMs),
@@ -779,6 +797,9 @@ static void inferenceTask(void* /*param*/) {
                         haptic.isReady() ? "true" : "false",
                         hapticModeName(),
                         static_cast<unsigned long>(g_hapticCues),
+                        g_coachScore.combined(), g_coachScore.speech(), g_coachScore.body(),
+                        g_coachScore.final() ? "true" : "false",
+                        g_coachScore.postureAlert(millis(), g_coachingGate.managed() && g_coachingGate.sessionActive(millis())) ? "true" : "false",
                         g_coachingGate.sessionActive(millis()) ? "true" : "false"
                     );
                 }

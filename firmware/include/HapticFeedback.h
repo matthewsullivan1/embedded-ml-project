@@ -6,7 +6,8 @@
 // Can define more complex patterns as well
 enum class HapticEffect : uint8_t {
     SinglePulse,
-    DoublePulse
+    DoublePulse,
+    PopBuzz  // strongest: bubble pop after 3 fillers
 };
 
 class HapticFeedback {

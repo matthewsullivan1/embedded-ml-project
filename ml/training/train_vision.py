@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-LABELS = ("front_facing", "arms_crossed", "turned_away", "unknown")
+LABELS = ("front_facing", "arms_crossed", "turned_away", "unknown", "looking_down")
 
 
 def session_preprocessing(root, sessions):
@@ -36,11 +36,16 @@ SUPPORTED_MICRO_OPS = {
 }
 
 
-def load_sessions(root, sessions):
+def load_sessions(root, sessions, require_all=True):
+    """A session may hold only some classes (e.g. 4-class or upright/down-only captures)."""
     images, labels = [], []
     for session in sessions:
+        if not (root / session).is_dir():
+            raise ValueError(f"Missing session directory: {root / session}")
         for label, name in enumerate(LABELS):
             paths = sorted((root / session / name).glob("*.png"))
+            if not (root / session / name).is_dir():
+                continue
             if len(paths) < 5:
                 raise ValueError(f"Need at least 5 images in {root / session / name}")
             for path in paths:
@@ -49,7 +54,25 @@ def load_sessions(root, sessions):
                         raise ValueError(f"Expected original 96x96 grayscale capture: {path}")
                     images.append(np.asarray(image, dtype=np.float32)[..., None] / 255.0)
                 labels.append(label)
+    missing = [name for i, name in enumerate(LABELS) if i not in labels]
+    if missing and require_all:
+        raise ValueError(f"No images for {missing} in sessions {sessions}")
     return np.stack(images), np.asarray(labels, dtype=np.int32)
+
+
+def widen(old, new):
+    """Copy a checkpoint layer's weights into a same-shaped or wider (more classes) layer."""
+    out = []
+    for o, n in zip(old, new):
+        if o.shape == n.shape:
+            out.append(o.copy())
+        elif o.shape[:-1] == n.shape[:-1] and o.shape[-1] < n.shape[-1]:
+            w = n.copy()
+            w[..., :o.shape[-1]] = o  # old classes keep their weights; new ones start fresh
+            out.append(w)
+        else:
+            raise ValueError(f"Checkpoint layer {o.shape} does not fit {n.shape}")
+    return out
 
 
 def evaluate_int8(encoded, images, labels):
@@ -67,12 +90,12 @@ def evaluate_int8(encoded, images, labels):
     inp, out = interpreter.get_input_details()[0], interpreter.get_output_details()[0]
     scale, zero = inp["quantization"]
     out_scale, out_zero = out["quantization"]
-    if tuple(inp["shape"]) != (1, 96, 96, 1) or tuple(out["shape"]) != (1, 4):
+    if tuple(inp["shape"]) != (1, 96, 96, 1) or tuple(out["shape"]) != (1, len(LABELS)):
         raise ValueError("Unexpected exported model tensor shapes")
     if inp["dtype"] != np.int8 or out["dtype"] != np.int8 or scale <= 0 or out_scale <= 0:
         raise ValueError("Export must have quantized INT8 input and output")
-    matrix = np.zeros((4, 4), dtype=int)
-    accepted_matrix = np.zeros((4, 4), dtype=int)
+    matrix = np.zeros((len(LABELS), len(LABELS)), dtype=int)
+    accepted_matrix = np.zeros_like(matrix)
     for image, truth in zip(images, labels):
         # Match C++ round() for positive normalized input.
         quantized = np.clip(np.floor(image / scale + 0.5) + zero, -128, 127).astype(np.int8)
@@ -81,7 +104,7 @@ def evaluate_int8(encoded, images, labels):
         probabilities = (interpreter.get_tensor(out["index"])[0].astype(np.float32) - out_zero) * out_scale
         prediction = int(np.argmax(probabilities))
         matrix[int(truth), prediction] += 1
-        if probabilities[prediction] >= 0.8 and prediction != 3:
+        if probabilities[prediction] >= 0.8 and prediction != LABELS.index("unknown"):
             accepted_matrix[int(truth), prediction] += 1
     accepted = int(accepted_matrix.sum())
     return {
@@ -102,6 +125,10 @@ def main():
     parser.add_argument("--test", nargs="+", default=[], help="Optional test sessions; omit during model development")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--patience", type=int, default=10, help="Early-stop patience; raise it when tiny validation sets make val_loss noisy")
+    parser.add_argument("--monitor", choices=("val_loss", "val_accuracy"), default="val_loss",
+                        help="Metric that picks the kept epoch; val_accuracy is steadier on tiny validation sets")
+    parser.add_argument("--init-from", type=Path, help="Fine-tune from a .keras checkpoint (may have fewer classes)")
     args = parser.parse_args()
     groups = [set(args.train), set(args.validation), set(args.test)]
     if any(groups[i] & groups[j] for i in range(3) for j in range(i + 1, 3)):
@@ -128,9 +155,15 @@ def main():
         ])
 
     model = build_model()
+    if args.init_from:
+        old = tf.keras.models.load_model(args.init_from)
+        if len(old.layers) != len(model.layers):
+            raise ValueError("Checkpoint architecture does not match build_model()")
+        for new_layer, old_layer in zip(model.layers, old.layers):
+            new_layer.set_weights(widen(old_layer.get_weights(), new_layer.get_weights()))
     model.compile(optimizer=tf.keras.optimizers.Adam(1e-3), loss="sparse_categorical_crossentropy",
                   metrics=["accuracy"])
-    counts = np.bincount(train_y, minlength=4)
+    counts = np.bincount(train_y, minlength=len(LABELS))
     # Augment training batches only. None of these transformations is exported.
     augmentation = tf.keras.Sequential([
         tf.keras.layers.RandomTranslation(0.06, 0.06, fill_mode="nearest"),
@@ -145,9 +178,10 @@ def main():
     batches = (tf.data.Dataset.from_tensor_slices((train_x, train_y))
                .shuffle(len(train_x), seed=635).batch(16).map(augment).prefetch(1))
     history = model.fit(batches, validation_data=(val_x, val_y), epochs=args.epochs,
-              class_weight={i: len(train_y)/(4*int(n)) for i, n in enumerate(counts)},
+              class_weight={i: len(train_y)/(len(LABELS)*int(n)) for i, n in enumerate(counts)},
               verbose=2,
-              callbacks=[tf.keras.callbacks.EarlyStopping(patience=10, restore_best_weights=True)])
+              callbacks=[tf.keras.callbacks.EarlyStopping(monitor=args.monitor, patience=args.patience,
+                                                          restore_best_weights=True)])
     export_model = build_model(batch_size=1)
     export_model.set_weights(model.get_weights())
     converter = tf.lite.TFLiteConverter.from_keras_model(export_model)
@@ -161,19 +195,20 @@ def main():
     encoded = converter.convert()
     report = {
         "labels": LABELS, "train_sessions": args.train, "validation_sessions": args.validation,
+        "init_from": str(args.init_from) if args.init_from else None,
         "test_sessions": args.test, "test_count": 0,
         "validation": evaluate_int8(encoded, val_x, val_y), "model_bytes": len(encoded),
         "model_sha256": hashlib.sha256(encoded).hexdigest(),
         "preprocessing": preprocessing,
         "input_normalization": "sensor_grayscale_uint8 / 255.0",
-        "architecture": "conv8-conv16-conv24-reshape-dense16-softmax4",
+        "architecture": f"conv8-conv16-conv24-reshape-dense16-softmax{len(LABELS)}",
         "training_history": history.history,
         "augmentation": "Training-only translation, zoom, horizontal flip, contrast and brightness",
         "scope": "Internal fixed-camera pilot; participant/session provenance determines generalization claims",
         "hardware_latency_ms": None, "hardware_validated": False,
     }
     if args.test:
-        test_x, test_y = load_sessions(args.data, args.test)
+        test_x, test_y = load_sessions(args.data, args.test, require_all=False)
         result = evaluate_int8(encoded, test_x, test_y)
         report["test_count"] = result.pop("count")
         report.update(result)

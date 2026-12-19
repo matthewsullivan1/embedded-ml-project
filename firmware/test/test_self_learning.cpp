@@ -677,6 +677,12 @@ void testMultiSyllableStopWordAndSpeechCoachFalseAlarmGates() {
     assert(!sup2.newFillerEvent);
     const CoachSnapshot sup3 = coach.update(dummy, sustainedUh, 0.1f, true, 0.24f, false, false);
     assert(!sup3.newFillerEvent);  // still inside custom-word cooldown
+
+    // A custom word ("ani") may only override the CNN when the CNN leans speech; a real um stays um
+    const float realUm[4] = {0.03f, 0.20f, 0.10f, 0.67f};
+    assert(!SpeechCoach::customOverridesCnn(realUm));
+    assert(!SpeechCoach::customOverridesCnn(sustainedUh));
+    assert(SpeechCoach::customOverridesCnn(speech));
 }
 
 }  // namespace

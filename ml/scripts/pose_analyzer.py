@@ -37,11 +37,16 @@ DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "artifacts" / "movene
 def _dist(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
+# Wrist speed (shoulder-widths/sec over the last ~0.6 s) that counts as a fast wave or jerk.
+# shortcut: picked by hand, not measured on real waves; tune from live hand_jerk readings.
+FAST_HAND_SPEED = 1.5
+
 
 def evaluate_pose_geometry(
     keypoints,
     *,
     hand_motion=0.0,
+    hand_jerk=0.0,
     speaking_duration_s=0.0,
     is_speaking=False,
     baseline_neck_ratio=None,
@@ -78,6 +83,8 @@ def evaluate_pose_geometry(
             "hands_visible": False,
             "hands_in_zone": False,
             "hands_static": False,
+            "hands_fast": False,
+            "hands_out_of_box": False,
             "shoulder_tilt_deg": None,
             "neck_ratio": None,
             "hand_energy": 0,
@@ -125,6 +132,7 @@ def evaluate_pose_geometry(
         return zone_x1 <= pt[0] <= zone_x2 and zone_y1 <= pt[1] <= zone_y2
 
     hands_in_zone = (lw_ok and _in_zone(l_wri)) or (rw_ok and _in_zone(r_wri))
+    hands_out_of_box = (lw_ok and not _in_zone(l_wri)) or (rw_ok and not _in_zone(r_wri))
 
     # Detect crossed arms from wrist crossing toward opposite side at chest/torso height.
     # In viewer coordinates facing camera, left_shoulder.x > right_shoulder.x.
@@ -149,17 +157,19 @@ def evaluate_pose_geometry(
         and not arms_crossed
         and hand_energy < 14
     )
-    hands_too_fast = is_speaking and hands_visible and hand_energy > 88
+    hands_too_fast = hands_visible and (hand_jerk >= FAST_HAND_SPEED or hand_energy > 88)
     hands_hidden_speaking = is_speaking and speaking_duration_s >= 2.5 and not hands_visible
 
     if arms_crossed:
         gesture_label = "Arms crossed"
     elif not hands_visible:
         gesture_label = "Hands out of frame"
-    elif hands_static:
-        gesture_label = "Hands static"
     elif hands_too_fast:
         gesture_label = "Very fast gestures"
+    elif hands_out_of_box:
+        gesture_label = "Hands outside box"
+    elif hands_static:
+        gesture_label = "Hands static"
     elif hands_in_zone and hand_energy >= 14:
         gesture_label = "Active open gestures"
     elif hands_in_zone:
@@ -199,20 +209,22 @@ def evaluate_pose_geometry(
     elif hands_hidden_speaking:
         issues.append({"code": "hands_hidden", "severity": "warn", "text": "Wrists not clearly visible while speaking."})
         callouts.append({"x": round(sh_mid_x, 3), "y": round(min(0.88, sh_mid_y + 0.65 * sw), 3), "text": "Hands out of frame", "severity": "warn"})
+    elif hands_too_fast:
+        issues.append({"code": "hands_fast", "severity": "issue", "text": "Fast or jerky hand movement."})
+    elif hands_out_of_box:
+        issues.append({"code": "hands_out_of_box", "severity": "issue", "text": "Hand outside the gesture box."})
     elif hands_static:
         anchor_x = r_wri[0] if rw_ok else l_wri[0]
         anchor_y = r_wri[1] if rw_ok else l_wri[1]
         issues.append({"code": "hands_static", "severity": "warn", "text": "Low hand movement observed while speaking."})
         callouts.append({"x": round(anchor_x, 3), "y": round(max(0.12, anchor_y - 0.05), 3), "text": "Low hand motion", "severity": "warn"})
-    elif hands_too_fast:
-        issues.append({"code": "hands_fast", "severity": "warn", "text": "High hand movement speed observed."})
 
     # Per-bone color status for live skeleton rendering.
     head_status = "issue" if turned_away else ("warn" if slouching else "good")
     shoulder_status = "issue" if slouching else ("warn" if uneven_shoulders else "good")
     arm_status = (
-        "issue" if arms_crossed
-        else "warn" if (hands_static or hands_hidden_speaking or hands_too_fast)
+        "issue" if (arms_crossed or hands_too_fast or hands_out_of_box)
+        else "warn" if (hands_static or hands_hidden_speaking)
         else "good"
     )
     torso_status = "issue" if slouching else "good"
@@ -244,6 +256,7 @@ def evaluate_pose_geometry(
             "h": round(zone_y2 - zone_y1, 3),
             "active": bool(hands_in_zone and not arms_crossed and hand_energy >= 14),
             "status": arm_status,
+            "reason": "fast" if hands_too_fast else "outside" if hands_out_of_box else None,
         },
     }
 
@@ -266,10 +279,13 @@ def evaluate_pose_geometry(
         "hands_visible": hands_visible,
         "hands_in_zone": hands_in_zone,
         "hands_static": hands_static,
+        "hands_fast": hands_too_fast,
+        "hands_out_of_box": hands_out_of_box,
         "shoulder_tilt_deg": round(shoulder_tilt_deg, 1),
         "neck_ratio": round(neck_ratio, 3) if neck_ratio is not None else None,
         "hand_energy": hand_energy,
         "hand_speed": round(hand_motion, 2),
+        "hand_jerk": round(hand_jerk, 2),
         "issues": issues,
         "callouts": [],
         "bones": bones,
@@ -321,23 +337,17 @@ class PoseAnalyzer:
     def calibrate_upright(self):
         with self._lock:
             if self.clock() - self._last_at > 1.0 or not self._last_result or not self._last_result.get("geometry_ready"):
-                return False, "Step into frame facing the camera first."
-            recent = [p for at, p in self._calibration_frames if self.clock() - at <= 2.0]
-            if len(recent) < 5:
-                return False, "Hold an upright, front-facing position for two seconds."
-            ratios = [(p[5][1] + p[6][1]) / 2 - p[0][1] for p in recent]
-            widths = [_dist(p[5], p[6]) for p in recent]
-            ratios = [r / w for r, w in zip(ratios, widths)]
-            ys = [(p[5][1] + p[6][1]) / 2 for p in recent]
-            if max(ratios) - min(ratios) > 0.10 or max(ys) - min(ys) > 0.03:
-                return False, "Keep your head and shoulders still while calibrating."
+                return False, "Step into frame with your head and shoulders visible."
             kps = self._smoothed
             if kps is None:
                 return False, "No pose landmarks yet."
-            sw = max(_dist(kps[5], kps[6]), 0.08)
-            sh_mid_y = (kps[5][1] + kps[6][1]) * 0.5
             if kps[0][2] < 0.25 or kps[5][2] < 0.30 or kps[6][2] < 0.30:
                 return False, "Make sure your head and both shoulders are clearly visible."
+            # One click locks the current pose (Mari: no 2 s hold / stillness check); recent frames
+            # only steady it when available.
+            recent = [p for at, p in self._calibration_frames if self.clock() - at <= 2.0] or [kps]
+            ratios = [((p[5][1] + p[6][1]) / 2 - p[0][1]) / _dist(p[5], p[6]) for p in recent]
+            ys = [(p[5][1] + p[6][1]) / 2 for p in recent]
             self._baseline_neck_ratio = float(np.median(ratios))
             self._baseline_shoulder_y = float(np.median(ys))
             return True, "Upright posture baseline locked."
@@ -406,6 +416,7 @@ class PoseAnalyzer:
                 self._wrist_history.popleft()
 
             hand_motion = self._compute_hand_motion()
+            hand_jerk = self._compute_hand_motion(window=0.6)
             if is_speaking:
                 if self._speaking_since is None:
                     self._speaking_since = now
@@ -417,6 +428,7 @@ class PoseAnalyzer:
             result = evaluate_pose_geometry(
                 kps,
                 hand_motion=hand_motion,
+                hand_jerk=hand_jerk,
                 speaking_duration_s=speaking_duration,
                 is_speaking=is_speaking,
                 baseline_neck_ratio=self._baseline_neck_ratio,
@@ -425,8 +437,7 @@ class PoseAnalyzer:
                 esp_confidence=esp_confidence,
             )
             result["status"] = "ready"
-            if (result.get("geometry_ready") and kps[0][2] >= 0.45
-                    and not result["turned_away"] and not result["uneven_shoulders"]):
+            if result.get("geometry_ready") and kps[0][2] >= 0.45:
                 self._calibration_frames.append((now, kps))
             else:
                 self._calibration_frames.clear()
@@ -439,13 +450,17 @@ class PoseAnalyzer:
             self._inference_ms = dt_ms
             return dict(result)
 
-    def _compute_hand_motion(self):
-        if len(self._wrist_history) < 2:
+    def _compute_hand_motion(self, window=None):
+        # window=None averages the whole ~4 s history; a short window catches a quick wave/jerk.
+        hist = list(self._wrist_history)
+        if window is not None and hist:
+            hist = [h for h in hist if h[0] >= hist[-1][0] - window]
+        if len(hist) < 2:
             return 0.0
         total_disp = 0.0
         total_dt = 0.0
-        prev_t, prev_lw, prev_rw, _ = self._wrist_history[0]
-        for cur_t, cur_lw, cur_rw, sw in list(self._wrist_history)[1:]:
+        prev_t, prev_lw, prev_rw, _ = hist[0]
+        for cur_t, cur_lw, cur_rw, sw in hist[1:]:
             dt = cur_t - prev_t
             if 0.02 <= dt <= 1.5:
                 step = 0.0
@@ -457,10 +472,14 @@ class PoseAnalyzer:
                     step += _dist(prev_rw, cur_rw) / sw
                     count += 1
                 if count > 0:
-                    total_disp += step / count
+                    # A one-hand wave must not be halved by the still hand in the jerk window.
+                    total_disp += step / count if window is None else max(
+                        _dist(prev_lw, cur_lw) / sw if prev_lw[2] >= 0.25 and cur_lw[2] >= 0.25 else 0.0,
+                        _dist(prev_rw, cur_rw) / sw if prev_rw[2] >= 0.25 and cur_rw[2] >= 0.25 else 0.0,
+                    )
                     total_dt += dt
             prev_t, prev_lw, prev_rw = cur_t, cur_lw, cur_rw
-        if total_dt < 0.25:
+        if total_dt < (0.15 if window is not None else 0.25):
             return 0.0
         return total_disp / total_dt
 

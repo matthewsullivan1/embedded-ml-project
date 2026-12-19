@@ -5,7 +5,7 @@ import time
 from collections import deque
 
 
-STATES = {"front_facing", "arms_crossed", "turned_away", "unknown"}
+STATES = {"front_facing", "arms_crossed", "turned_away", "unknown", "looking_down"}
 STATUSES = {"ready", "model_missing", "camera_error", "model_error"}
 
 
@@ -43,6 +43,9 @@ class CoachFusion:
     CUE_S = 4.0
     COOLDOWN_S = 12.0
     MIN_CONFIDENCE = 0.8
+    # shortcut: per-presenter fixed-camera model scores slouch 0.65-0.71 (non-slouch <= 0.03);
+    # raise back to 0.8 once a multi-person model is confident.
+    MIN_CONFIDENCE_BY_STATE = {"looking_down": 0.6}
 
     def __init__(self, posture_cues=False, clock=time.monotonic):
         self.clock = clock
@@ -142,9 +145,45 @@ class CoachFusion:
         elif candidate:
             self.samples += 1
 
+    def posture_state(self):
+        """Unknown=0, good=1, bad=2; never infer a position from a stale pose."""
+        good = self._good_position(self.clock())
+        return 0 if good is None else (1 if good else 2)
+
+    def _good_position(self, now):
+        """Bad if the camera CNN or the calibrated MoveNet pose says so (Mari's call: the
+        dashboard's slouch must light the lamp). None when neither source can tell."""
+        cnn = None
+        if (self.vision and now - self.vision_at <= self.STALE_S
+                and self.vision_compatible() and self.vision.get("status") == "ready"
+                and self._confident(self.vision) and self.vision.get("state") != "unknown"):
+            cnn = self.vision["state"] not in ("looking_down", "turned_away")  # looking_down = slouching
+        pose = self.pose if self.pose and now - self.pose_at <= self.STALE_S else {}
+        movenet = (not pose.get("slouching")) if (pose.get("status") == "ready" and pose.get("calibrated")
+                                               and pose.get("person_present")) else None
+        if cnn is False or movenet is False:
+            return False
+        return None if cnn is None and movenet is None else True
+
+    def _score(self):
+        board = self.audio if self.audio and self.clock() - self.audio_at <= self.STALE_S else {}
+        def value(key):
+            n = board.get(key)
+            return n if type(n) is int and 0 <= n <= 100 else None
+        return {"speech": value("score_speech"), "body": value("score_body"),
+                "combined": value("score"), "final": board.get("score_final") is True}
+
+    def posture_alert(self):
+        board = self.audio if self.audio and self.clock() - self.audio_at <= self.STALE_S else {}
+        return board.get("posture_alert") is True
+
     def vision_compatible(self):
         return bool(self.vision and self.vision.get("preprocessing")
                     and self.vision.get("preprocessing") == self.vision.get("model_preprocessing"))
+
+    def _confident(self, packet):
+        floor = self.MIN_CONFIDENCE_BY_STATE.get(packet.get("state"), self.MIN_CONFIDENCE)
+        return packet.get("confidence", 0) >= floor
 
     def _candidate(self, now):
         if (not self.session_active or not self.audio
@@ -155,21 +194,17 @@ class CoachFusion:
         cnn = (self.vision and now - self.vision_at <= self.STALE_S
                and abs(self.audio_at - self.vision_at) <= self.ALIGN_S
                and self.vision["status"] == "ready"
-               and self.vision["confidence"] >= self.MIN_CONFIDENCE
+               and self._confident(self.vision)
                and self.vision_compatible())
-        pose = (self.pose if self.pose and now - self.pose_at <= self.STALE_S
-                and abs(self.audio_at - self.pose_at) <= self.ALIGN_S
-                and self.pose.get("status") == "ready" and self.pose.get("person_present") else {})
-        if (cnn and self.vision["state"] == "turned_away") or pose.get("turned_away"):
+        if not cnn:
+            return None
+        state = self.vision["state"]
+        if state == "turned_away":
             return "face_audience"
-        if self.posture_cues and ((cnn and self.vision["state"] == "arms_crossed") or pose.get("arms_crossed")):
+        if self.posture_cues and state == "arms_crossed":
             return "open_posture"
-        if pose.get("calibrated") and pose.get("slouching"):
+        if state == "looking_down":
             return "lift_posture"
-        if pose.get("uneven_shoulders"):
-            return "level_shoulders"
-        if pose.get("hands_static"):
-            return "natural_gesture"
         return None
 
     def snapshot(self):
@@ -179,7 +214,7 @@ class CoachFusion:
         status = self.vision["status"] if vision_fresh else "disconnected"
         state = self.vision["state"] if vision_fresh and status == "ready" else "unknown"
         confidence = self.vision["confidence"] if vision_fresh and status == "ready" else None
-        if confidence is not None and confidence < self.MIN_CONFIDENCE:
+        if confidence is not None and not self._confident(self.vision):
             state = "unknown"
         candidate = self._candidate(now)
         if not candidate or candidate != self.candidate:
@@ -193,13 +228,11 @@ class CoachFusion:
             self.cue_until = now + self.CUE_S
             self.last_cue = now
             self.events.append({"at": round(now, 3), "cue": candidate, "state": state,
-                                "source": "camera+pose" if self.vision_compatible() else "companion_pose"})
+                                "source": "camera_cnn"})
         messages = {
             "face_audience": "Try delivering your next sentence toward the audience.",
             "open_posture": "For this exercise, try relaxing your arms for the next sentence.",
-            "lift_posture": "Try returning to your calibrated upright position.",
-            "level_shoulders": "Try leveling your shoulders for the next sentence.",
-            "natural_gesture": "Try a natural hand gesture to emphasize your next point.",
+            "lift_posture": "Try lifting your head and chest for the next sentence.",
         }
         return {
             "type": "fusion", "schema": 1,
@@ -216,4 +249,5 @@ class CoachFusion:
             "message": messages.get(self.active_cue, "No combined cue"),
             "alignment": "host-arrival-minus-capture-age",
             "events": list(self.events),
+            "score": self._score(),
         }

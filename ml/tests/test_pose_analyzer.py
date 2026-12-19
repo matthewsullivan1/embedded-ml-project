@@ -1,5 +1,8 @@
 import sys
+import io
 from pathlib import Path
+import numpy as np
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from pose_analyzer import PoseAnalyzer, evaluate_pose_geometry
@@ -112,18 +115,48 @@ def test_single_cross_body_hand_and_clasped_hands_are_not_crossed_arms():
         assert not evaluate_pose_geometry(points)["arms_crossed"]
 
 
-def test_calibration_needs_fresh_stable_landmarks():
+def test_calibration_locks_on_one_click_with_fresh_landmarks():
     analyzer = PoseAnalyzer(model_path="/nonexistent/model.tflite", clock=lambda: 100.0)
     analyzer._last_result = {"person_present": True, "geometry_ready": True}
     analyzer._smoothed = _base_kps()
     analyzer._last_at = 80
-    assert not analyzer.calibrate_upright()[0]
+    assert not analyzer.calibrate_upright()[0]          # stale pose never locks
     analyzer._last_at = 99.8
-    assert not analyzer.calibrate_upright()[0]
+    assert analyzer.calibrate_upright()[0]              # fresh pose locks at once, no 2 s hold
+    assert abs(analyzer._baseline_neck_ratio - 0.6) < 1e-6
     for at in (99, 99.2, 99.4, 99.6, 99.8):
         analyzer._calibration_frames.append((at, _base_kps()))
     assert analyzer.calibrate_upright()[0]
     assert abs(analyzer._baseline_neck_ratio - 0.6) < 1e-6
+
+def test_stable_angled_speaker_can_set_reference_and_detect_head_drop():
+    upright = _base_kps(**{"5": (0.65, 0.52, 0.95), "6": (0.35, 0.41, 0.95)})
+    down = _base_kps(**{"0": (0.50, 0.40, 0.90), "5": (0.65, 0.52, 0.95), "6": (0.35, 0.41, 0.95)})
+    class Interpreter:
+        def __init__(self):
+            self.points = upright
+        def set_tensor(self, *_):
+            pass
+        def invoke(self):
+            pass
+        def get_tensor(self, _):
+            return np.array([[[[y, x, score] for x, y, score in self.points]]], dtype=np.float32)
+    analyzer = PoseAnalyzer(model_path="/nonexistent/model.tflite", clock=lambda: 100.0)
+    analyzer._ensure_loaded = lambda: True
+    analyzer._interpreter = Interpreter()
+    analyzer._inp = {"shape": (1, 256, 256, 3), "dtype": np.uint8, "index": 0}
+    analyzer._out = {"index": 0}
+    frame = io.BytesIO()
+    Image.new("RGB", (240, 240)).save(frame, format="JPEG")
+    for at in (99.0, 99.2, 99.4, 99.6, 99.8):
+        pose = analyzer.analyze_jpeg(frame.getvalue(), captured_at=at)
+        assert pose["uneven_shoulders"] and pose["geometry_ready"]
+    assert analyzer.calibrate_upright()[0]
+    analyzer._interpreter.points = down
+    for _ in range(8):
+        pose = analyzer.analyze_jpeg(frame.getvalue(), captured_at=100.0)
+    assert pose["calibrated"] and pose["slouching"]
+    assert pose["guides"]["shoulder_line"]["status"] == "issue"
 
 
 def test_uncalibrated_head_ratio_is_not_called_slouching():
@@ -142,3 +175,36 @@ def test_passive_pose_banner_text_is_descriptive_only():
         for imperative in ("uncross", "lift", "turn ", "move ", "raise ", "speak "):
             assert imperative not in tip
         assert tip.startswith("observed:")
+
+
+def test_fast_wave_or_jerk_turns_hands_red_even_when_not_speaking():
+    res = evaluate_pose_geometry(_base_kps(), hand_jerk=2.0)
+    assert res["hands_fast"]
+    assert res["guides"]["gesture_box"]["status"] == "issue"
+    assert res["guides"]["gesture_box"]["reason"] == "fast"
+    assert {b[2] for b in res["bones"] if b[0] in (7, 8, 9, 10) or b[1] in (7, 8, 9, 10)} == {"issue"}
+
+
+def test_hand_leaving_gesture_box_turns_red():
+    res = evaluate_pose_geometry(_base_kps(**{"9": (0.97, 0.60, 0.85)}))
+    assert res["hands_out_of_box"]
+    assert res["guides"]["gesture_box"]["status"] == "issue"
+    assert res["guides"]["gesture_box"]["reason"] == "outside"
+
+
+def test_calm_hands_inside_box_stay_green():
+    res = evaluate_pose_geometry(_base_kps(), hand_motion=0.3, hand_jerk=0.4)
+    assert not res["hands_fast"] and not res["hands_out_of_box"]
+    assert res["guides"]["gesture_box"]["status"] == "good"
+    assert res["guides"]["gesture_box"]["reason"] is None
+
+
+def test_recent_jerk_is_not_diluted_by_seconds_of_stillness():
+    pa = PoseAnalyzer(model_path="unused")
+    still = (0.30, 0.70, 0.9)
+    for i in range(30):  # 3 s still
+        pa._wrist_history.append((i * 0.1, still, still, 0.3))
+    for t, x in ((3.0, 0.45), (3.1, 0.30), (3.2, 0.45)):  # one hand waves back and forth
+        pa._wrist_history.append((t, still, (x, 0.70, 0.9), 0.3))
+    assert pa._compute_hand_motion() < 1.0
+    assert pa._compute_hand_motion(window=0.6) >= 1.5
