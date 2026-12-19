@@ -192,6 +192,12 @@ def test_skeleton_overlay_tracks_contained_camera_image():
     assert "img.naturalWidth" in html and "img.naturalHeight" in html
     assert "ctx.translate((canvasW-w)/2,(canvasH-h)/2)" in html
 
+def test_render_fusion_declares_frame_seq_outside_the_video_block():
+    # seq was block-scoped inside if(img&&mask), so renderFusion threw on every tick
+    html = HTML.read_text(encoding="utf-8")
+    assert " const seq=Number(f?.frame_seq)||0;\n if(img&&mask){" in html
+
+
 def test_skeleton_uses_the_frame_that_was_analyzed():
     sys.path.insert(0, str(ROOT / "scripts"))
     from live_dashboard import CoachHub

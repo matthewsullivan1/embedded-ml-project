@@ -4,9 +4,11 @@
 
 namespace VisionModel {
 constexpr int kSize = 96;
-constexpr int kClasses = 4;
+constexpr int kMaxClasses = 5;
 // Must match the training/export script. Unknown is an explicitly trained class.
-constexpr const char* kLabels[] = {"front_facing", "arms_crossed", "turned_away", "unknown"};
+// A 4-class model (original, no looking_down) uses the first four labels unchanged.
+constexpr const char* kLabels[] = {"front_facing", "arms_crossed", "turned_away", "unknown", "looking_down"};
+constexpr bool supportsClassCount(size_t n) { return n == 4 || n == kMaxClasses; }
 bool begin();
 const char* status();
 const char* preprocessing();

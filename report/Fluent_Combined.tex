@@ -1,0 +1,209 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{siunitx}
+
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{booktabs}
+
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\draftnote}[2]{%
+    \textcolor{red}{\textbf{[#1: #2]}}%
+}
+\title{\textbf{Fluent}\\ \large EECS 635}
+
+\author{
+    Matthew Sullivan
+    \and
+    Mariska Rai
+    \and
+    Atique Danial
+    \and
+    Rijul Poudel
+}
+\date{December 2026}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+\label{intro}
+
+Public speaking can be difficult for anyone, and presenting in a second language can make it even harder. Most of us on the team are non-native English speakers, and we know how it feels to understand a topic well but struggle to find the right word. As we think about what to say next, we may not notice how often we repeat a phrase or look down at our notes.
+
+These experiences led us to build Fluent, a public speaking coach for students rehearsing presentations in English. One of our first decisions was how to account for differences in the way people hesitate. A Nepali speaker, for example, might use \textit{ani} to fill a pause, which a count of \textit{uh} and \textit{um} would miss. We therefore gave speakers the option to record their own filler words and set a personal pace baseline, so they could work on their delivery without treating their accent as something to correct.
+
+Some speakers prefer to hold something as they present, while others want both hands free to gesture. We designed the speech unit to fit in one hand and added a clip on the back so speakers can attach it to their shirt (Figure~\ref{fig:clip}).
+
+After every three filler words, the speaker feels a vibration in their hand or through their shirt. For posture, we chose a flashing light on the camera so the speaker can distinguish the two cues. A glance at the live video then shows whether they have started to slouch or turn away from the audience.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=1.77in]{fluent_clip.jpg}\hspace{0.15in}%
+    \includegraphics[height=1.77in]{fluent_prototype.jpg}
+    \caption{Exploded view of Fluent's clip-on speech unit (left) and the physical prototype showing the internal electronics (right).}
+    \label{fig:clip}
+\end{figure}
+
+\newpage
+\section{System Architecture and Feedback}
+
+We used two XIAO ESP32-S3 microcontrollers so that processing video frames would not interrupt audio capture. Each board runs its own inference tasks and sends the results over USB to a Python server on the laptop (Figure~\ref{fig:architecture}).
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.75\textwidth]{system_architecture.png}
+    \caption{Fluent system architecture.}%
+    \label{fig:architecture}
+\end{figure}
+
+\subsection{Speech and posture feedback}
+
+The speech board uses its onboard microphone to detect fillers and estimate speech rate, and a DRV2605L driver controls the \SI{3}{\volt} motor inside the enclosure. In coaching mode, a bubble on the dashboard pops after three fillers and triggers a vibration. We grouped detections to avoid interrupting the speaker after every hesitation and used a double pulse for pace reminders.
+
+Our CNN classifies posture on the camera board. If a speaker slouches or turns away for at least one second while talking, the camera light blinks until the alert clears. The dashboard highlights the shoulders in red to indicate a slouch.
+
+\subsection{Fluent Live Studio}
+
+Speakers can calibrate a profile and start a session in Fluent Live Studio, our browser-based dashboard. The audio view displays filler counts, fillers per minute, and speaking rate in syllables per second, while the video view shows a skeletal overlay of the speaker.
+
+At the end of a session, Live Studio displays a speech score based on average fluency during speech, with deductions for frequent fillers and long pauses. The posture score measures the percentage of speaking time spent in an acceptable position, excluding unclassified frames. When both scores are available, their average gives the final session score.
+
+\newpage
+\section{Audio Processing and Embedded Implementation}
+
+\subsection{Feature extraction}
+
+The ESP32-S3 captures audio from the PDM microphone through its I\textsuperscript{2}S peripheral as 16-bit mono PCM at \SI{16}{\kilo\hertz}. Each batch contains 320 samples, or \SI{20}{\milli\second} of audio. We normalize these samples to the range $[-1,1]$ and apply a pre-emphasis filter to increase the contribution of higher frequencies:
+\begin{equation}
+    y[n] = x[n] - \alpha x[n-1], \qquad \alpha = 0.97,
+    \label{eq:preemphasis}
+\end{equation}
+where $x[n]$ is the normalized input and $y[n]$ is the filtered signal. We retain the last sample of each batch so the filter remains continuous across batch boundaries.
+
+We divide the signal into 480-sample frames with a hop of 320 samples, giving adjacent frames \SI{10}{\milli\second} of overlap. After applying a Hamming window to reduce spectral leakage, we zero-pad each frame to 512 samples and compute a fast Fourier transform. We pass the power spectrum through 40 triangular Mel filters and apply a discrete cosine transform to the logarithm of the filter energies.
+
+We retain 13 Mel-frequency cepstral coefficients (MFCCs) per frame and store the 50 most recent frames in a circular buffer. The resulting $50\times13$ matrix represents approximately one second of audio and serves as the input to both speech models, so the board computes the features only once.
+
+\subsection{Memory use and scheduling}
+
+Most entries in the Mel filterbank are zero because each triangular filter covers only a small range of frequencies. A dense $40\times257$ matrix of 32-bit weights would require 41,120 bytes. By storing only the nonzero weights and indexing each filter by its starting frequency bin, we reduced the weight allocation to 2,056 bytes, a 95\% reduction excluding the index data.
+
+Core~1 handles microphone input and feature extraction, while Core~0 runs inference and updates the speaker's profile. Every 12 batches, or \SI{240}{\milli\second}, the firmware passes the most recent feature window to Core~0 if the previous inference has finished. Consecutive windows therefore share 38 of their 50 frames. A single hesitation can appear in several predictions, so we apply confidence thresholds and a cooldown before counting another filler.
+
+\subsection{Speech rate estimation}
+
+We trained a small convolutional neural network (CNN) on LibriSpeech recordings using \href{https://zenodo.org/records/2619474}{phoneme alignments} to estimate the number of syllables per second in each training window. Two convolutions capture changes in the MFCCs over time, and the network uses global average pooling and two fully connected layers to produce a single rate estimate.
+
+During a \SI{60}{\second} calibration, Fluent records the speaker's average rate. The firmware issues a reminder when the rolling average during speech rises to 130\% of that baseline or falls to 68\%.
+
+\newpage
+\section{Filler Detection and Speaker Personalization}
+
+\subsection{PodcastFillers model}
+
+We trained a depthwise separable CNN (DS-CNN) on PodcastFillers to distinguish silence, ordinary speech, \textit{uh}, and \textit{um}. A depthwise convolution filters each input channel separately, and a $1\times1$ pointwise convolution combines the channels. Across the four separable blocks, this design required 2.35 million multiply--accumulate operations (MACs) per inference compared with 19.3 million for equivalent standard $3\times3$ convolutions.
+
+The model outputs four class probabilities and a 64-dimensional acoustic embedding for personalization. To predict an upcoming filler, we trained a third output using audio immediately preceding a labeled hesitation. We then converted the model to TensorFlow Lite with 8-bit integer weights.
+
+\subsection{Preparing South Asian English recordings}
+
+To evaluate how well the podcast model recognized fillers in South Asian English, we prepared a separate dataset using \href{https://huggingface.co/datasets/ai4bharat/Svarah}{AI4Bharat's Svarah} and the \href{https://github.com/santoshdahal2016/Nepali-Accented-English-Evaluation-Dataset}{Nepali-Accented English Evaluation Dataset}. Unlike PodcastFillers, these datasets contained longer utterances without reliable labels for each hesitation. We used CrisperWhisper word alignments for Svarah and Whisper timestamps for the Nepali recordings to locate possible fillers, then checked gaps in the transcripts for voiced sounds that the software had missed.
+
+We extracted clips of approximately one second, removed duplicates and overlapping windows, and listened to a subset to correct labels. We added ordinary South Asian English speech from Common Voice as negative examples. After filtering, we had 3,756 training windows, 709 validation windows, and 690 test windows. Only 139 training windows were labeled \textit{um}. Since Svarah lacked speaker IDs, we split those clips by recording rather than by speaker.
+
+In one attempt to adapt the podcast network, the model recognized more instances of \textit{um} but incorrectly flagged 110 ordinary speech windows compared with 34 for the original model. We then trained a wider DS-CNN from scratch on the accent dataset, varied the timing of the training examples, and gave 44 manually checked clips extra weight during fine-tuning. This variant retained the acoustic embedding but omitted the early-warning output.
+
+\subsection{On-device calibration and custom words}
+
+During calibration, the speaker provides examples of silence, regular speech, and fillers. We use the embeddings to train a layer that adjusts the four class scores. With only $64\times4+4=260$ parameters, the ESP32-S3 can update this layer using stochastic gradient descent (SGD) without retraining the CNN. The firmware combines user corrections with stored calibration examples and saves the updated weights in non-volatile memory between sessions.
+
+We also implemented an experimental detector for personal filler words. The speaker repeats a word five times, and Fluent compares incoming MFCCs with stored examples using dynamic time warping (DTW). This allows the duration of the word to vary without adding another output class to the CNN.
+
+\newpage
+\section{Posture Classification and Video Processing}
+
+The camera board captures $240\times240$ RGB565 frames in PSRAM and converts each frame to a $96\times96$ grayscale image. We used the same conversion during data collection and inference so that the images used to train our CNN matched the input on the board.
+
+We collected 2,683 images of team members and volunteers across 23 sessions, including 470 images labeled as looking down. We used different subsets for each experiment. Our first CNN distinguished four classes: facing forward, arms crossed, turned away, and unknown. The unknown class included empty scenes and partially visible subjects. We then added a fifth class for looking down with rounded shoulders as an indicator of slouching and fine-tuned the CNN on 397 images of one presenter from two sessions.
+
+Our CNN consists of three convolutional layers with 8, 16, and 24 filters followed by two fully connected layers. We quantized the network to 8-bit integers and ran it on the ESP32-S3, where it classifies posture directly from the grayscale frames.
+
+The camera board also sends JPEG frames to the laptop for display. MoveNet Thunder locates 17 body landmarks in the video, and Live Studio draws lines between them to form the skeletal overlay. The posture classification results reported in Section~\ref{sec:posture-results} come from our CNN.
+
+\section{Quantitative Evaluation}
+
+\subsection{Model size and hardware performance}
+
+Table~\ref{tab:models} compares alternative versions of the filler and posture classifiers. The speech board runs one filler model and the pace model, while the camera board runs one posture classifier. We counted weights, biases, and MACs in the convolutional and fully connected layers of the TensorFlow Lite files. The reported times cover inference only.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Model file sizes, computation per inference, and ESP32-S3 timings.}
+    \label{tab:models}
+    \begin{tabular}{@{}lrrrr@{}}
+        \toprule
+        Model & Parameters & MACs & Size (KiB) & Time (ms) \\
+        \midrule
+        Podcast filler CNN & 51,397 & 2,545,520 & 85.14 & 56 \\
+        South Asian filler CNN & 78,884 & 4,628,432 & 116.96 & 74--76 \\
+        Speech rate CNN & 2,129 & 90,672 & 6.54 & 8 \\
+        Posture CNN (4 classes) & 60,108 & 1,382,464 & 64.49 & 32.5 \\
+        Posture CNN (5 classes) & 60,125 & 1,382,480 & 64.53 & --- \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+The original filler model used 49.84~KiB of working memory in its tensor arena. The wider model initially failed to load, and increasing its arena to 76~KiB allowed it to run with 71.70~KiB in use. The pace model used 5.18~KiB of its 8~KiB arena, while the camera firmware reserved 256~KiB in PSRAM for posture inference.
+
+On one voiced window, the wider model took 75~ms and pace estimation took 8~ms, together using about 35\% of the 240~ms update interval. The four-class posture CNN took 32--33~ms per frame over ten frames, and we did not record a separate timing for the five-class model.
+
+\newpage
+\subsection{Filler detection}
+
+On 4,464 clips from 19 held-out podcasts, the original model achieved 90.39\% four-class accuracy. Grouping \textit{uh} and \textit{um} into a single filler class gave 97.26\% precision, 96.22\% recall, and a 96.73\% F1 score. After voice calibration and 31 corrections, the F1 score was 96.70\%. The aggregate result changed very little, so this experiment does not establish whether calibration improved detection for individual speakers.
+
+\begin{table}[!htbp]
+    \centering
+    \small
+    \caption{Results on the same 709 South Asian English validation windows. False alarms count ordinary speech classified as a filler.}%
+    \label{tab:accent}
+    \begin{tabular}{@{}lrrrr@{}}
+        \toprule
+        Model & Accuracy & \textit{uh} recall & \textit{um} recall & False alarms \\
+        \midrule
+        Podcast model & 85.05\% & 69.1\% & 38.1\% & 34 \\
+        Wider model & 89.84\% & 74.7\% & 57.1\% & 13 \\
+        After fine-tuning & 90.27\% & 75.9\% & 47.6\% & 11 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+On the South Asian English validation set, the fine-tuned model reduced false alarms from 34 to 11 compared with the podcast model (Table~\ref{tab:accent}). However, fine-tuning the wider network lowered its recall for \textit{um} from 57.1\% to 47.6\%, leaving only 10 of 21 examples correctly identified. Most labels came from automatic transcription, and we used this split for model selection. The results therefore measure agreement with those labels rather than accuracy during a live presentation.
+
+\subsection{Posture classification}
+\label{sec:posture-results}
+
+The four-class CNN correctly classified 70 of 80 images (87.5\%) from a separate teammate session. Nine of the ten errors occurred when the model classified crossed arms as facing forward. At a confidence threshold of 0.80, all 37 accepted predictions were correct, but the system provided no classification for more than half of the frames.
+
+With a fixed camera, the five-class model correctly classified all 50 test frames of the same presenter, although only 30 met the original confidence threshold. We lowered the threshold for looking down to 0.60 because those predictions scored between 0.65 and 0.71. In a different session, the model classified all 15 looking-down examples as upright, showing how sensitive the result was to the recording setup.
+
+\section{Discussion and Conclusion}
+
+The speech board completed both inference tasks within the update interval, but a timely cue was only useful if the detection was correct. During live trials, the custom detector sometimes matched ordinary speech to \textit{ani}, which could trigger an unnecessary vibration. The enclosure may have affected the sound reaching the microphone, although we did not isolate its effect in a controlled comparison.
+
+Fluent gives speakers a way to monitor their delivery without continually checking a screen. To evaluate its effect on presentation skills, we would compare rehearsals with and without feedback across new speakers and camera positions. Manually labeling those rehearsals would allow us to distinguish changes in speaking habits from errors made by the models.
+
+\end{document}

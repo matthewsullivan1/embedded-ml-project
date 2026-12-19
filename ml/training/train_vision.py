@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-LABELS = ("front_facing", "arms_crossed", "turned_away", "unknown")
+LABELS = ("front_facing", "arms_crossed", "turned_away", "unknown", "looking_down")
 
 
 def session_preprocessing(root, sessions):
@@ -67,12 +67,12 @@ def evaluate_int8(encoded, images, labels):
     inp, out = interpreter.get_input_details()[0], interpreter.get_output_details()[0]
     scale, zero = inp["quantization"]
     out_scale, out_zero = out["quantization"]
-    if tuple(inp["shape"]) != (1, 96, 96, 1) or tuple(out["shape"]) != (1, 4):
+    if tuple(inp["shape"]) != (1, 96, 96, 1) or tuple(out["shape"]) != (1, len(LABELS)):
         raise ValueError("Unexpected exported model tensor shapes")
     if inp["dtype"] != np.int8 or out["dtype"] != np.int8 or scale <= 0 or out_scale <= 0:
         raise ValueError("Export must have quantized INT8 input and output")
-    matrix = np.zeros((4, 4), dtype=int)
-    accepted_matrix = np.zeros((4, 4), dtype=int)
+    matrix = np.zeros((len(LABELS), len(LABELS)), dtype=int)
+    accepted_matrix = np.zeros_like(matrix)
     for image, truth in zip(images, labels):
         # Match C++ round() for positive normalized input.
         quantized = np.clip(np.floor(image / scale + 0.5) + zero, -128, 127).astype(np.int8)
@@ -81,7 +81,7 @@ def evaluate_int8(encoded, images, labels):
         probabilities = (interpreter.get_tensor(out["index"])[0].astype(np.float32) - out_zero) * out_scale
         prediction = int(np.argmax(probabilities))
         matrix[int(truth), prediction] += 1
-        if probabilities[prediction] >= 0.8 and prediction != 3:
+        if probabilities[prediction] >= 0.8 and prediction != LABELS.index("unknown"):
             accepted_matrix[int(truth), prediction] += 1
     accepted = int(accepted_matrix.sum())
     return {
@@ -130,7 +130,7 @@ def main():
     model = build_model()
     model.compile(optimizer=tf.keras.optimizers.Adam(1e-3), loss="sparse_categorical_crossentropy",
                   metrics=["accuracy"])
-    counts = np.bincount(train_y, minlength=4)
+    counts = np.bincount(train_y, minlength=len(LABELS))
     # Augment training batches only. None of these transformations is exported.
     augmentation = tf.keras.Sequential([
         tf.keras.layers.RandomTranslation(0.06, 0.06, fill_mode="nearest"),
@@ -145,7 +145,7 @@ def main():
     batches = (tf.data.Dataset.from_tensor_slices((train_x, train_y))
                .shuffle(len(train_x), seed=635).batch(16).map(augment).prefetch(1))
     history = model.fit(batches, validation_data=(val_x, val_y), epochs=args.epochs,
-              class_weight={i: len(train_y)/(4*int(n)) for i, n in enumerate(counts)},
+              class_weight={i: len(train_y)/(len(LABELS)*int(n)) for i, n in enumerate(counts)},
               verbose=2,
               callbacks=[tf.keras.callbacks.EarlyStopping(patience=10, restore_best_weights=True)])
     export_model = build_model(batch_size=1)
@@ -166,7 +166,7 @@ def main():
         "model_sha256": hashlib.sha256(encoded).hexdigest(),
         "preprocessing": preprocessing,
         "input_normalization": "sensor_grayscale_uint8 / 255.0",
-        "architecture": "conv8-conv16-conv24-reshape-dense16-softmax4",
+        "architecture": f"conv8-conv16-conv24-reshape-dense16-softmax{len(LABELS)}",
         "training_history": history.history,
         "augmentation": "Training-only translation, zoom, horizontal flip, contrast and brightness",
         "scope": "Internal fixed-camera pilot; participant/session provenance determines generalization claims",
