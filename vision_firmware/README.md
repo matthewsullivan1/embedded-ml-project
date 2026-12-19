@@ -33,6 +33,7 @@ The fixed-camera classifier recognizes whole-frame states, not body landmarks:
 2. `arms_crossed`: facing the camera with arms crossed.
 3. `turned_away`: head/upper body turned away.
 4. `unknown`: empty view, obscured camera, unsuitable framing or other states.
+5. `looking_down`: proxy for slouching in the fixed-camera demo.
 
 ## Collect data
 
@@ -45,12 +46,12 @@ automatically generalize to a new camera position, person, outfit or room.
 ml/.venv/bin/python ml/scripts/capture_vision.py --port /dev/cu.usbmodem2101 --session rijul_train_1 --label front_facing --count 60
 ```
 
-Repeat for `arms_crossed`, `turned_away`, and `unknown`. Images are written under
+Repeat for `arms_crossed`, `turned_away`, `unknown`, and `looking_down`. Images are written under
 `ml/datasets/vision/<session>/<label>/` (git-ignored). Inspect several images for
 framing and incorrect labels. Vary pose slightly without leaving the label.
 Collect additional sessions with other teammates, distances and lighting.
 
-Collect **separate** validation and test sessions (all four labels in each),
+Collect **separate** validation and test sessions (all five labels in each),
 for example `rijul_val_1` and `rijul_test_1`. Do not randomly split adjacent
 frames from one capture into training and test. Five frames per class is only a
 script sanity minimum, not sufficient evidence of useful model accuracy.
@@ -58,8 +59,8 @@ script sanity minimum, not sufficient evidence of useful model accuracy.
 ## Train and export
 
 ```sh
-ml/.venv/bin/python -m ml.training.train_vision --data ml/datasets/vision --train rijul_train_1 --validation rijul_val_1 --test rijul_test_1 --output ml/artifacts/vision
-cp ml/artifacts/vision/vision_model_data.h vision_firmware/include/vision_model_data.h
+ml/.venv/bin/python -m ml.training.train_vision --data ml/datasets/vision --train rijul_train_1 --validation rijul_val_1 --test rijul_test_1 --output ml/artifacts/vision_trial
+cp ml/artifacts/vision_trial/vision_model_data.h vision_firmware/include/vision_model_data.h
 ~/.platformio/penv/bin/pio run -d vision_firmware -t upload --upload-port /dev/cu.usbmodem2101
 ```
 
@@ -83,7 +84,8 @@ arms-crossed reminders specifically for an open-posture exercise. Facing-away
 guidance is available by default in live-cue mode.
 
 Fusion requires at least three new frames and three seconds of a consistent
-condition, fresh audio, recent camera capture, and confidence >= 0.8. Cues last
+condition, fresh audio, recent camera capture, and confidence >= 0.60
+for `looking_down` or >= 0.80 otherwise. On-screen cues last
 four seconds with at least twelve seconds between cue starts. No emotion,
 confidence-of-speaker, or eye-contact scores are inferred from the image.
 
